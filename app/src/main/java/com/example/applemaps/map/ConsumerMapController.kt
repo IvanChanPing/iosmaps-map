@@ -918,15 +918,7 @@ private val CONSUMER_NAV_SCRIPT = """
     bridge()?.onCamera(JSON.stringify({event:'viewport',height:innerHeight}));
   }
   function node(id,cls){let e=document.getElementById(id);if(!e){e=document.createElement('div');e.id=id;e.className='consumer-map-node '+(cls||'');document.body.appendChild(e)}return e}
-  // Purpose: page point for DOM nodes (user dot, nav arrow, route labels). MapKit's convertCoordinateToPointOnPage is flat-only
-  // (its Map has no pitch; tilt exists only inside the patched renderer), so a tilted map left the dot at its 2D spot.
-  // When tilted, project through the same layer-camera matrix the renderer uses (geometryFrame), ground z=0, onto the map canvas.
-  function point(c){if(state.pitch>0.01&&state.cam){const p=tiltedPoint(c);if(p!==undefined)return p}return state.map?.convertCoordinateToPointOnPage(new mapkit.Coordinate(c.latitude,c.longitude))}
-  function tiltedPoint(c){const f=geometryFrame({drawingBufferWidth:0,drawingBufferHeight:0},state.cam);const cv=document.querySelector('canvas.syrup-canvas');if(!f||!cv)return undefined;
-    const r=cv.getBoundingClientRect();if(!(r.width>0&&r.height>0))return undefined;const s=Math.sin(c.latitude*Math.PI/180);
-    const x=(c.longitude+180)/360-f.cx,y=0.5+Math.log((1+s)/(1-s))/(4*Math.PI)-f.cyUp,M=f.vp;
-    const w=M[3]*x+M[7]*y+M[15];if(!(w>0))return null;const nx=(M[0]*x+M[4]*y+M[12])/w,ny=(M[1]*x+M[5]*y+M[13])/w;
-    return {x:r.left+(nx+1)/2*r.width,y:r.top+(1-ny)/2*r.height}}
+  function point(c){return state.map?.convertCoordinateToPointOnPage(new mapkit.Coordinate(c.latitude,c.longitude))}
   function place(e,c){const p=point(c);if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.y)){e.style.display='none';return}e.style.display='block';e.style.left=p.x+'px';e.style.top=p.y+'px'}
   function updateNodes(){state.raf=false;if(state.user&&state.userData)place(state.user,state.userData);if(state.nav&&state.navData)place(state.nav,state.navData);if(state.maneuver&&state.maneuverData)place(state.maneuver,state.maneuverData);state.routeLabels.forEach(x=>place(x.node,x.coordinate));if(state.destination)place(state.destination,state.destinationData)}
   function queue(){if(!state.raf){state.raf=true;requestAnimationFrame(updateNodes)}}
@@ -1108,7 +1100,6 @@ private val CONSUMER_NAV_SCRIPT = """
   // restore foreign GL bindings/state and clear our depth before later icons, preserving their visibility.
   // Verification: source/syntax and real-tile checks; Android UI and performance acceptance pending.
   function bRender(gl,c,now){
-    state.cam=c;if(state.pitch>0.01&&(state.user||state.nav||state.maneuver||state.destination||state.routeLabels.length))updateNodes();
     const enabled=state.renderingActive&&state.buildingsEnabled&&state.pitch>1;
     const satellite=state.map?.mapType==='satellite'||state.map?.mapType==='hybrid';
     FL.setActive(enabled&&satellite);

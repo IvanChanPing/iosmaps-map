@@ -1,5 +1,7 @@
 # Changelog
 
+- 2026-12-08 23:17 Moving and scrolling the map works again. The earlier change to the blue location dot in 3D has been undone.
+
 - 2026-12-08 22:58 In 3D, the blue location dot now stays on its spot on the map when you tilt, turn or move the map. The navigation arrow and route labels stay in place too.
 
 - 2026-12-01 18:00 Configure signed non-debuggable release APK, lint 9.5.3 without task suppression, and CI baseline-profile/nondebuggable checks; build verification pending GitHub.
