@@ -918,10 +918,17 @@ private val CONSUMER_NAV_SCRIPT = """
     bridge()?.onCamera(JSON.stringify({event:'viewport',height:innerHeight}));
   }
   function node(id,cls){let e=document.getElementById(id);if(!e){e=document.createElement('div');e.id=id;e.className='consumer-map-node '+(cls||'');document.body.appendChild(e)}return e}
-  function point(c){return state.map?.convertCoordinateToPointOnPage(new mapkit.Coordinate(c.latitude,c.longitude))}
+  // Purpose: page point for DOM nodes. MapKit's convertCoordinateToPointOnPage ignores the patched renderer pitch, so a tilted
+  // map projects through the last camera snapshot taken by the custom layer (state.cam) instead. Contract: no DOM work ever runs
+  // inside the map render callback; the node pass reads the canvas rect ONCE, then only writes (no read/write interleaving).
+  function point(c){const f=state.nodeFrame;if(f){const s=Math.sin(c.latitude*Math.PI/180),x=(c.longitude+180)/360-f.cx,y=0.5+Math.log((1+s)/(1-s))/(4*Math.PI)-f.cyUp,M=f.vp,w=M[3]*x+M[7]*y+M[15];
+    if(!(w>0))return null;return {x:f.left+((M[0]*x+M[4]*y+M[12])/w+1)/2*f.width,y:f.top+(1-(M[1]*x+M[5]*y+M[13])/w)/2*f.height}}
+    return state.map?.convertCoordinateToPointOnPage(new mapkit.Coordinate(c.latitude,c.longitude))}
+  function nodeFrame(){if(!(state.pitch>0.01&&state.cam))return null;const g=geometryFrame({},state.cam),cv=document.querySelector('canvas.syrup-canvas');if(!g||!cv)return null;
+    const r=cv.getBoundingClientRect();if(!(r.width>0&&r.height>0))return null;return {cx:g.cx,cyUp:g.cyUp,vp:g.vp,left:r.left,top:r.top,width:r.width,height:r.height}}
   function place(e,c){const p=point(c);if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.y)){e.style.display='none';return}e.style.display='block';e.style.left=p.x+'px';e.style.top=p.y+'px'}
-  function updateNodes(){state.raf=false;if(state.user&&state.userData)place(state.user,state.userData);if(state.nav&&state.navData)place(state.nav,state.navData);if(state.maneuver&&state.maneuverData)place(state.maneuver,state.maneuverData);state.routeLabels.forEach(x=>place(x.node,x.coordinate));if(state.destination)place(state.destination,state.destinationData)}
-  function queue(){if(!state.raf){state.raf=true;requestAnimationFrame(updateNodes)}}
+  function updateNodes(){state.nodeFrame=nodeFrame();if(state.user&&state.userData)place(state.user,state.userData);if(state.nav&&state.navData)place(state.nav,state.navData);if(state.maneuver&&state.maneuverData)place(state.maneuver,state.maneuverData);state.routeLabels.forEach(x=>place(x.node,x.coordinate));if(state.destination)place(state.destination,state.destinationData)}
+  function queue(){if(!state.raf){state.raf=true;requestAnimationFrame(()=>{state.raf=false;updateNodes()})}}
   function trackNodes(){if(!state.tracking)return;updateNodes();state.trackRaf=requestAnimationFrame(trackNodes)}
   function startTracking(){if(state.tracking)return;state.tracking=true;state.trackRaf=requestAnimationFrame(trackNodes)}
   function stopTracking(){state.tracking=false;if(state.trackRaf)cancelAnimationFrame(state.trackRaf);state.trackRaf=0;queue()}
@@ -1099,7 +1106,12 @@ private val CONSUMER_NAV_SCRIPT = """
   // Invocation: one shared custom pass below Icons/Labels. Contract: default-off/2D/pause do no uploads or draws;
   // restore foreign GL bindings/state and clear our depth before later icons, preserving their visibility.
   // Verification: source/syntax and real-tile checks; Android UI and performance acceptance pending.
+  // Camera snapshot for DOM nodes: plain numbers copied from the layer camera; a tilted camera change only queues the shared rAF node pass.
+  function camSnap(c){const b=c&&c.bounds;if(!b||!b.origin||!b.size)return null;const s={bounds:{origin:{x:+b.origin.x,y:+b.origin.y},size:{width:+b.size.width,height:+b.size.height}},fovy:+c.fovy,aspect:+c.aspect,pitch:+c.pitch||0,rotation:+c.rotation||0};
+    s.key=[s.bounds.origin.x,s.bounds.origin.y,s.bounds.size.width,s.bounds.size.height,s.fovy,s.aspect,s.pitch,s.rotation].join(',');return s}
   function bRender(gl,c,now){
+    const snap=camSnap(c);if(snap&&(!state.cam||snap.key!==state.cam.key)){const was=state.cam?state.cam.pitch:0;state.cam=snap;
+      if((snap.pitch>1e-4||was>1e-4)&&(state.user||state.nav||state.maneuver||state.destination||state.routeLabels.length))queue()}
     const enabled=state.renderingActive&&state.buildingsEnabled&&state.pitch>1;
     const satellite=state.map?.mapType==='satellite'||state.map?.mapType==='hybrid';
     FL.setActive(enabled&&satellite);
