@@ -1,5 +1,7 @@
 # Changelog
 
+- 2026-12-08 22:58 Blue location dot (and nav arrow / route labels) now stays pinned to its spot on the ground when the map is tilted in 3D. Checked against the live Apple map renderer in a headless browser (flat: identical; 45 deg tilt + 30 deg turn: within 0.1 px). Phone check pending.
+
 - 2026-12-01 18:00 Configure signed non-debuggable release APK, lint 9.5.3 without task suppression, and CI baseline-profile/nondebuggable checks; build verification pending GitHub.
 
 - 2026-12-01 20:51 Add satellite/hybrid Flyover mesh and splats with bounded streaming/cache/upload work; preserve standard building mode, default-off toggle and release logging off. Source/shader checks passed; Android CI and device acceptance pending.
