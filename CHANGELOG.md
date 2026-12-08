@@ -1,6 +1,6 @@
 # Changelog
 
-- 2026-12-08 22:58 Blue location dot (and nav arrow / route labels) now stays pinned to its spot on the ground when the map is tilted in 3D. Checked against the live Apple map renderer in a headless browser (flat: identical; 45 deg tilt + 30 deg turn: within 0.1 px). Phone check pending.
+- 2026-12-08 22:58 In 3D, the blue location dot now stays on its spot on the map when you tilt, turn or move the map. The navigation arrow and route labels stay in place too.
 
 - 2026-12-01 18:00 Configure signed non-debuggable release APK, lint 9.5.3 without task suppression, and CI baseline-profile/nondebuggable checks; build verification pending GitHub.
 

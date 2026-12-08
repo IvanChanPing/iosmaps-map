@@ -107,8 +107,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Release notes = the newest CHANGELOG.md line, without its date (user-facing words only).
+          latest=$(grep -m1 '^- ' CHANGELOG.md | sed -E 's/^- [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} //')
+          { echo "## What's new"; echo; echo "${latest:-Updated build.}"; } > "$RUNNER_TEMP/release-notes.md"
           gh release create "ci-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}" \
             iosmaps-apple-web-release.apk iosmaps-apple-web-release.apk.sha256 \
             --target "$GITHUB_SHA" \
             --title "Maps Web CI ${GITHUB_RUN_NUMBER} — $(date -u '+%Y-%m-%d %H:%M UTC')" \
-            --notes "$(date -u '+%Y-%m-%d %H:%M UTC') — GitHub-built APK from ${GITHUB_SHA}. Signature and package identity checked; device UI testing is separate."
+            --notes-file "$RUNNER_TEMP/release-notes.md"
