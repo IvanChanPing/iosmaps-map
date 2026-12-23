@@ -582,6 +582,7 @@ class ConsumerMapController(private val context: Context) : LocationListener {
                 addJavascriptInterface(Bridge(), "AndroidConsumerNav")
                 webViewClient = client
                 webChromeClient = chrome
+                AppleWebSession.attach(this)   // native search reuses this page's cookies and User-Agent
                 loadUrl(CONSUMER_URL)
             }
             webView = view

@@ -8,6 +8,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.FileNotFoundException
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -101,7 +103,7 @@ internal object AppleBrowseClient {
                     .put("relativeTimestamp", 0)
                     .put("sequenceNumber", 1),
             )
-        return parseCategoryResponse(query, post("https://maps.apple.com/data/search", body))
+        return parseCategoryResponse(query, search(body))
     }
 
     /** Retrieves the current region-scoped Apple home feed and resolves its ordered Guide records concurrently. */
@@ -342,8 +344,21 @@ internal object AppleBrowseClient {
         instanceFollowRedirects = true
     }
 
-    private fun post(url: String, body: JSONObject): String {
+    /** /data/search needs the map page's bot-check cookie and User-Agent (AppleWebSession). A refusal renews it once. */
+    private fun search(body: JSONObject): String {
+        val url = "https://maps.apple.com/data/search"
+        val session = AppleWebSession.current() ?: throw IOException("no maps.apple.com session")
+        return try {
+            post(url, body, session)
+        } catch (refused: FileNotFoundException) {   // Android throws this for HTTP 4xx/5xx; timeouts pass through
+            val renewed = AppleWebSession.renew(session) ?: throw refused
+            post(url, body, renewed)
+        }
+    }
+
+    private fun post(url: String, body: JSONObject, session: AppleWebSession.Session? = null): String {
         val connection = connection(url).apply {
+            session?.let { setRequestProperty("User-Agent", it.userAgent); setRequestProperty("Cookie", it.cookies) }
             requestMethod = "POST"
             doOutput = true
             setRequestProperty("Content-Type", "application/json")

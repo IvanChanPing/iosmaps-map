@@ -1,5 +1,7 @@
 # Changelog
 
+- 2026-12-23 16:00 Search works with Apple's new website check. Apple now refuses searches that don't come from its own web page, so the app reuses the map page it already has open, and quietly opens one in the background if that runs out.
+
 - 2026-12-08 23:17 Moving and scrolling the map works again. The earlier change to the blue location dot in 3D has been undone.
 
 - 2026-12-08 22:58 In 3D, the blue location dot now stays on its spot on the map when you tilt, turn or move the map. The navigation arrow and route labels stay in place too.
@@ -11,6 +13,8 @@
 - 2026-12-01 21:05 Preserve native place annotation identity during card selection; reuse existing POIs and reserve red fallback for explicit coordinate pins. Source syntax checked; GitHub build and real UI pending.
 
 - 2026-12-02 18:42 Port approved 2x Flyover R3D unpacker to the iOS web map; source diff checked, GitHub build and phone UI pending.
+
+- Search works again after Apple's new website check, reusing the open map page's session and quietly renewing it in the background when needed.
 
 ## 2026-12-01 17:44 UTC — Restore successful debug build configuration
 
