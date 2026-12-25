@@ -7,3 +7,5 @@ target_compile_features(apple_buildings PRIVATE cxx_std_17)
 # Always optimised: renderer-core measured -O0 ~700-800 ms vs -O2 ~100 ms per tile, byte-identical output.
 target_compile_options(apple_buildings PRIVATE -O2)
 target_link_libraries(apple_buildings PRIVATE z)
+# Shared UI policies use their own thin JNI library; the existing buildings decoder is unchanged.
+add_subdirectory(smallissues)

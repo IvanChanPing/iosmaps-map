@@ -40,6 +40,11 @@ jobs:
           # Contract/Verification: CI-only SDK install; signing tools and runtime targets stay unchanged.
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "platforms;android-37.1" "build-tools;36.0.0" "cmake;3.22.1" "ndk;27.0.12077973"
 
+      - name: Shared Rust UI policies
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal --target aarch64-linux-android
+          echo "RUSTUP_TOOLCHAIN=1.95.0" >> "$GITHUB_ENV"
+
       - name: Restore signing identity
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
