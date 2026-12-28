@@ -77,6 +77,24 @@ class MainActivity : ComponentActivity() {
         if (result.values.any { it }) centerOnUser()
     }
 
+    /** First start: Android asks for everything the app needs in one go, one window after the other (owner 2026-12-28): location, nearby devices
+     * (tunnel beacons), notifications (next turn). Only what is missing; refused = the app works on without it. */
+    private val firstPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
+        DiagLog.post("first start permissions=$r")
+        if (r.isEmpty()) return@registerForActivityResult   // another window was open: asked at the next start
+        getSharedPreferences("first-start", MODE_PRIVATE).edit().putBoolean("asked", true).apply()
+        userPositionCache.refreshPermission()
+        TunnelBeacons.permissionAnswered()
+        if (r[Manifest.permission.ACCESS_COARSE_LOCATION] == true) centerOnUser()
+    }
+    private fun askAtFirstStart() {
+        if (getSharedPreferences("first-start", MODE_PRIVATE).getBoolean("asked", false)) return
+        var ask = TunnelBeacons.needed(this)
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            ask += Manifest.permission.POST_NOTIFICATIONS
+        if (ask.isNotEmpty()) firstPermissions.launch(ask)
+    }
+
     /** Updater: Android's installer for a downloaded build; its result ends the updater's hold on the file. */
     private val updateInstaller = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { Updater.installerReturned(this) }
     internal fun launchUpdateInstaller(intent: Intent) { updateInstaller.launch(intent) }
@@ -367,6 +385,7 @@ class MainActivity : ComponentActivity() {
         searchResetGeneration++
         userPositionCache.start()
         Updater.onOpen(this) // newer GitHub release -> pop-up (Updater.kt)
+        askAtFirstStart()
     }
     override fun onResume() {
         super.onResume(); map.onResume()

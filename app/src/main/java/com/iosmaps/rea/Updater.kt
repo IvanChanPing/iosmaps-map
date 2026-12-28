@@ -324,7 +324,11 @@ internal fun AppSettingsDialog(onClose: () -> Unit) {
         SwitchRow("Check for updates", Updater.enabled) { Updater.setEnabled(context, it) }
         // tunnelBeaconsRow — second green switch, off by default (TunnelBeacons.kt)
         var beacons by remember { mutableStateOf(TunnelBeacons.isOn(context)) }
-        SwitchRow("Tunnel beacons (test)", beacons) { beacons = it; TunnelBeacons.setOn(context, it) }
+        val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) { TunnelBeacons.permissionAnswered() }
+        SwitchRow("Tunnel beacons (test)", beacons) {
+            beacons = it; TunnelBeacons.setOn(context, it)
+            if (it) TunnelBeacons.needed(context).let { p -> if (p.isNotEmpty()) ask.launch(p) }
+        }
         CollectionAction("Done", onClick = onClose)
     }
 }
