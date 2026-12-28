@@ -50,7 +50,7 @@ import kotlinx.coroutines.launch
 class VelaNavigationActivity : ComponentActivity() {
     private val vm: MapViewModel by viewModels()
     /** Tunnel beacons (TunnelBeacons.kt); refused = the tunnel estimate as before. */
-    private val beaconPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private val beaconPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { TunnelBeacons.permissionAnswered() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
