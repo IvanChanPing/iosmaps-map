@@ -1154,12 +1154,22 @@ private val CONSUMER_NAV_SCRIPT = """
       let drawn=0;
       for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){const x=tx+dx,y=ty+dy;if(y<0||y>=BN)continue;const xx=((x%BN)+BN)%BN,key=xx+'/'+y,t=BL.tiles.get(key);
         if(!t){bFetch(xx,y,key);continue}if(!t.count)continue;
-        gl.uniform2f(BL.loc.off,x/BN-cx,(1-(y+1)/BN)-cyUp);gl.bindVertexArray(t.vao);gl.drawArrays(gl.TRIANGLES,0,t.count);drawn++}
+        const ox=x/BN-cx,oy=(1-(y+1)/BN)-cyUp;if(!bInView(VP,ox,oy,1/BN,1000/(40075016.686*Math.cos(lat))))continue;
+        gl.uniform2f(BL.loc.off,ox,oy);gl.bindVertexArray(t.vao);gl.drawArrays(gl.TRIANGLES,0,t.count);drawn++}
       TR.render(gl,frame,BL.pending.size>0);
       gl.disable(gl.DEPTH_TEST);
       if(drawn!==BL.drawn){BL.drawn=drawn;bReport('drawn tiles='+drawn+' r='+r+' pitch='+(c.pitch*180/Math.PI).toFixed(1))}
     }catch(e){if(BL.err++<3){bReport('render error '+(e&&e.message));bridge()?.onError('3D rendering unavailable',String(e&&e.message||e))}}
     finally{IosFlyoverRenderer.restoreState(gl,saved,drew)}
+  }
+  // Is any of a building tile in the picture? Its box: the tile plus an eighth on each side (border buildings reach ~0.1 past the edge,
+  // bldg142.hpp) and 1000 m high. False only when all 8 corners lie beyond the same side of the picture or behind the camera.
+  function bInView(m,x,y,size,high){
+    const out=[0,0,0,0,0];
+    for(let i=0;i<8;i++){const px=x+(i&1?1.125:-0.125)*size,py=y+(i&2?1.125:-0.125)*size,pz=i&4?high:0;
+      const cx=m[0]*px+m[4]*py+m[8]*pz+m[12],cy=m[1]*px+m[5]*py+m[9]*pz+m[13],w=m[3]*px+m[7]*py+m[11]*pz+m[15];
+      if(cx<-w)out[0]++;if(cx>w)out[1]++;if(cy<-w)out[2]++;if(cy>w)out[3]++;if(w<=0)out[4]++;}
+    return !out.includes(8);
   }
   function installBuildings(m){
     if(BL.layer)return;if(!window.mapkit||!mapkit.WebGLLayer||!mapkit.MapLayer){bReport('no WebGLLayer api');return}

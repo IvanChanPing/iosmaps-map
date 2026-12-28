@@ -1,5 +1,7 @@
 # Changelog
 
+- 2026-12-28 13:15 3D is lighter for the phone: buildings outside the picture are no longer drawn. The thin grey sticks in parks and over water are gone.
+
 - 2026-12-28 12:57 The place card now looks like the one on iPhone: light grey card with white tiles, square photos that say where they come from, and Hours, Details and Good to Know laid out the same way. The missing icons (parking, kids, pets and about 130 more) are there, the Order button is back for places that deliver, doubled rows are gone, and Wednesday fits on one line.
 
 - 2026-12-28 12:52 The 3D map now has Apple's street trees: along streets and in parks, where Apple has them. 3D buildings that were missing in some areas, for example around downtown Denver, are back.

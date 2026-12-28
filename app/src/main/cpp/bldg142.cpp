@@ -533,14 +533,26 @@ void building_mesh(const std::vector<std::uint8_t>& tile, const MeshPlacement& p
             need(4);
             const std::uint32_t rings = s[i]; const std::int32_t roofRaw = static_cast<std::int32_t>(s[i + 2]); i += 4;
             // Ground = lowest ring vertex of the part (vertex z follows terrain); roof = h0. Pass 1 finds the ground.
-            std::size_t scan = i; std::int32_t ground = INT32_MAX;
+            std::size_t scan = i; std::int32_t ground = INT32_MAX; bool anyZ = false; double twiceArea = 0;
             for (std::uint32_t r = 0; r <= rings; ++r) {
                 if (scan >= s.size()) throw DecodeError("bldg stream truncated");
                 const std::uint32_t nv = s[scan++];
                 if (std::size_t{nv} * 3 > s.size() - scan) throw DecodeError("bldg stream truncated");
-                for (std::uint32_t v = 0; v < nv; ++v) ground = std::min(ground, static_cast<std::int32_t>(s[scan + v * 3 + 2]));
+                for (std::uint32_t v = 0; v < nv; ++v) {
+                    ground = std::min(ground, static_cast<std::int32_t>(s[scan + v * 3 + 2]));
+                    if (s[scan + v * 3 + 2] != 0) anyZ = true;
+                }
+                if (r == 0) for (std::uint32_t v = 0; v < nv; ++v) {   // outer ring, from its first corner: exact in double
+                    const std::size_t a = scan + v * 3, b = scan + (v + 1) % nv * 3;
+                    const auto from = [&](std::size_t k) { return double(static_cast<std::int32_t>(s[k])) - double(static_cast<std::int32_t>(s[scan + (k - scan) % 3])); };
+                    twiceArea += from(a) * from(b + 1) - from(b) * from(a + 1);
+                }
                 scan += std::size_t{nv} * 3;
             }
+            // Thin sticks in parks and over water: ~1 m wide parts, most 61 m high, without any ground height. Same rule as
+            // iosmaps-core buildingSliver (mesh.hpp): the area counts too, because around Denver or in sea-level towns NO
+            // building has a ground height. OUR rule from the data; iOS's own is not read.
+            if (!anyZ && std::abs(twiceArea) / 2 * xyScale * xyScale <= 1e-6) { i = scan; continue; }
             const float roof = static_cast<float>(std::max(0.0, double(roofRaw - ground) * metresPerRaw));
             for (std::uint32_t r = 0; r <= rings; ++r) {
                 const std::uint32_t nv = s[i++];
