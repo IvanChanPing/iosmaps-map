@@ -251,15 +251,15 @@ internal class TunnelBeacons(private val context: Context, private val onPositio
             (Build.VERSION.SDK_INT < 31 || context.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED) &&
                 context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
-        /** Android's "Nearby devices" window: once, at the first start of the app (owner 2026-12-28). True = show it now. */
-        fun firstAsk(context: Context): Boolean {
-            val p = context.getSharedPreferences("tunnel-beacons", Context.MODE_PRIVATE)
-            if (p.getBoolean("asked", false) || !canAsk(context)) return false
-            p.edit().putBoolean("asked", true).apply()
-            return true
+        /** The permissions listening needs and this phone has not given yet. */
+        fun needed(context: Context): Array<String> {
+            fun missing(name: String) = context.checkSelfPermission(name) != PackageManager.PERMISSION_GRANTED
+            val list = ArrayList<String>()
+            if (missing(Manifest.permission.ACCESS_FINE_LOCATION)) { list += Manifest.permission.ACCESS_FINE_LOCATION; list += Manifest.permission.ACCESS_COARSE_LOCATION }
+            if (Build.VERSION.SDK_INT >= 31 && missing(Manifest.permission.BLUETOOTH_SCAN) && context.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE))
+                list += Manifest.permission.BLUETOOTH_SCAN
+            return list.toTypedArray()
         }
-        /** The permission is missing and the phone has Bluetooth. */
-        fun canAsk(context: Context) = Build.VERSION.SDK_INT >= 31 && !allowed(context) && context.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)
 
         /** The beacon's own number in an Eddystone UID frame, or null when it is not from a tunnel beacon. */
         fun number(frame: ByteArray?): Long? {
