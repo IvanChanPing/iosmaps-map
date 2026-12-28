@@ -95,8 +95,8 @@ private fun sheetTracking(size: Float): Float = when (size) {
 @Composable
 private fun RelatedBadge(p: RelatedPlace, sizeDp: Float) {
     val art = painterResource(relatedBadge(p))
-    val k = sizeDp / 34f
-    Box(Modifier.size(sizeDp.dp), contentAlignment = Alignment.Center) {
+    val k = sizeDp / 32f // the white ring stays outside, as on iPhone
+    Box(Modifier.size(sizeDp.dp).clip(CircleShape), contentAlignment = Alignment.Center) {
         Image(art, null, Modifier.requiredSize((art.intrinsicSize.width * k).dp, (art.intrinsicSize.height * k).dp))
     }
 }
