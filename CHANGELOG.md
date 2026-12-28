@@ -1,5 +1,7 @@
 # Changelog
 
+- 2026-12-28 16:11 Tunnel beacons, part two of the test. While it is off, the app checks in the background, on phones that already allow it, whether the beacons work, and then sends us only the word "yes" or "no". No location and nothing about you or your phone.
+
 - 2026-12-28 16:00 New test, off by default: "Tunnel beacons". In the road tunnels of New York the app can listen to the Bluetooth beacons on the tunnel walls, so your position keeps up where there is no GPS. To try it, tap the round profile button and switch it on. Without it your position in a tunnel is estimated as before.
 
 - 2026-12-28 13:45 Maps Web now tells you when there is a new version. A pop-up shows everything that changed since yours, with Update and Later. You can turn it off: tap the round profile button and switch off "Check for updates".
