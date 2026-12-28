@@ -27,7 +27,7 @@ import javax.crypto.spec.SecretKeySpec;
  * Memory cache only (LRU, at most 96 decoded tiles and 64 MB). Errors reach the existing diagnostic caller.
  */
 final class AppleBuildingTiles {
-    private static final String MANIFEST = "https://gspe35-ssl.ls.apple.com/geo_manifest/dynamic/config?application=geod&application_version=1&country_code=US&hardware=iPhone17,1&os=ios&os_build=24B156&os_version=27.2.1";
+    static final String MANIFEST = "https://gspe35-ssl.ls.apple.com/geo_manifest/dynamic/config?application=geod&application_version=1&country_code=US&hardware=iPhone17,1&os=ios&os_build=24B156&os_version=27.2.1";
     private static final int MAX_RESPONSE = 16 * 1024 * 1024;
     static final int ZOOM = 15;
     private static final boolean NATIVE;

@@ -616,6 +616,7 @@ class ConsumerMapController(private val context: Context) : LocationListener {
                     SatelliteZoomConfiguration.response(request.url.toString(), request.requestHeaders)
                 TiltRendererPatch.isRenderer(request.url) -> TiltRendererPatch.response(request.url.toString(), request.requestHeaders)
                 request.url.host == "maps.apple.com" && request.url.path?.startsWith("/__iosmaps/bldg/") == true -> buildingTileResponse(request.url)
+                request.url.host == "maps.apple.com" && request.url.path?.startsWith("/__iosmaps/tree") == true -> treeResponse(request.url)
                 request.url.host == "maps.apple.com" && request.url.path?.startsWith("/__iosmaps/flyover/") == true -> flyoverTiles().response(request.url)
                 else -> null
             }
@@ -631,7 +632,7 @@ class ConsumerMapController(private val context: Context) : LocationListener {
             // Contract: terminate the Flyover IIFE before the adapter IIFE; a newline alone chains calls.
             // Visual: adapter readiness clears Loading Apple Maps and hides duplicate website controls.
             // Verification: exercise the joined scripts on live Maps, including repeated injection and tilt.
-            if (url?.let(Uri::parse)?.isAllowedConsumerPage() == true) view.evaluateJavascript(FLYOVER_WEB_SCRIPT + "\n;\n" + CONSUMER_NAV_SCRIPT, null)
+            if (url?.let(Uri::parse)?.isAllowedConsumerPage() == true) view.evaluateJavascript(FLYOVER_WEB_SCRIPT + "\n;\n" + TREE_WEB_SCRIPT + "\n;\n" + CONSUMER_NAV_SCRIPT, null)
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -811,6 +812,25 @@ private fun buildingTileResponse(url: Uri): WebResourceResponse {
         WebResourceResponse("application/octet-stream", null, 200, "OK", headers, java.io.ByteArrayInputStream(mesh))
     } catch (e: Exception) {
         DiagLog.log("CONSUMERMAP", "event=buildings_tile", "path=${url.path?.take(48)}", "error=${e.javaClass.simpleName}:${e.message?.take(100)}")
+        WebResourceResponse("text/plain", "UTF-8", 503, "Unavailable", headers, java.io.ByteArrayInputStream(ByteArray(0)))
+    }
+}
+
+/** 3D street trees: tree places of one tile (/__iosmaps/trees/z/x/y) or one tree model (/__iosmaps/treemodel/model/material map, hex); drawn by TreeWebRenderer. Network thread. */
+private fun treeResponse(url: Uri): WebResourceResponse {
+    val parts = url.path.orEmpty().removePrefix("/__iosmaps/").split('/')
+    val headers = mapOf("Cache-Control" to "no-store", "Access-Control-Allow-Origin" to "*")
+    return try {
+        val t0 = System.nanoTime()
+        val body = when {
+            parts.size == 4 && parts[0] == "trees" -> AppleTreeTiles.places(parts[1].toInt(), parts[2].toInt(), parts[3].toInt())
+            parts.size == 3 && parts[0] == "treemodel" -> AppleTreeTiles.model(parts[1].toULong(16).toLong(), parts[2].toULong(16).toLong())
+            else -> throw java.io.IOException("bad path")
+        }
+        DiagLog.log("CONSUMERMAP", "event=trees", "what=${parts.joinToString("/")}", "bytes=${body.size}", "ms=${(System.nanoTime() - t0) / 1_000_000}")
+        WebResourceResponse("application/octet-stream", null, 200, "OK", headers, java.io.ByteArrayInputStream(body))
+    } catch (e: Exception) {
+        DiagLog.log("CONSUMERMAP", "event=trees", "path=${url.path?.take(64)}", "error=${e.javaClass.simpleName}:${e.message?.take(100)}")
         WebResourceResponse("text/plain", "UTF-8", 503, "Unavailable", headers, java.io.ByteArrayInputStream(ByteArray(0)))
     }
 }
@@ -1035,6 +1055,8 @@ private val CONSUMER_NAV_SCRIPT = """
     error:message=>{if(FL.lastError!==message){FL.lastError=message;bReport(message);if(!FL.drawList().length)bridge()?.onError('3D imagery unavailable','Check your connection or reload the map.')}},
     recovered:()=>{if(FL.lastError){FL.lastError='';bridge()?.onGeometryReady()}}});
   function bReport(msg){if(!FL.env.debug)return;try{bridge()?.onBuildings(String(msg).slice(0,300))}catch(e){}}
+  // Apple's 3D street trees (TreeWebRenderer.kt), drawn right after the 3D buildings in the same standard-map 3D pass.
+  const TR = new IosTreeRenderer({requestFrame:nudge,report:bReport});
   function bMul(a,b){const o=new Array(16);for(let i=0;i<4;i++)for(let j=0;j<4;j++){let s=0;for(let k=0;k<4;k++)s+=a[k*4+j]*b[i*4+k];o[i*4+j]=s}return o}
   function bT(x,y,z){return [1,0,0,0, 0,1,0,0, 0,0,1,0, x,y,z,1]}
   function bRX(a){const c=Math.cos(a),s=Math.sin(a);return [1,0,0,0, 0,c,s,0, 0,-s,c,0, 0,0,0,1]}
@@ -1053,7 +1075,7 @@ private val CONSUMER_NAV_SCRIPT = """
   }
   function bStop(gl){for(const p of BL.pending.values())p.abort();BL.pending.clear();BL.queue=[];BL.readyBytes=0;
     if(BL.upload){if(BL.upload.vao)gl.deleteVertexArray(BL.upload.vao);if(BL.upload.vbo)gl.deleteBuffer(BL.upload.vbo);BL.upload=null;}}
-  function bRemoved(gl){bStop(gl);FL.release(gl);for(const t of BL.tiles.values()){if(t.vao)gl.deleteVertexArray(t.vao);if(t.vbo)gl.deleteBuffer(t.vbo)}BL.tiles.clear();BL.order=[];BL.bytes=0;if(BL.prog)gl.deleteProgram(BL.prog);BL.prog=null;BL.gl=null}
+  function bRemoved(gl){bStop(gl);FL.release(gl);TR.release(gl);for(const t of BL.tiles.values()){if(t.vao)gl.deleteVertexArray(t.vao);if(t.vbo)gl.deleteBuffer(t.vbo)}BL.tiles.clear();BL.order=[];BL.bytes=0;if(BL.prog)gl.deleteProgram(BL.prog);BL.prog=null;BL.gl=null}
   function bFetch(x,y,key){
     if(BL.pending.has(key)||BL.pending.size>=6)return;const f=BL.failed.get(key);if(f&&performance.now()-f<30000)return;
     const controller=new AbortController();BL.pending.set(key,controller);
@@ -1104,7 +1126,7 @@ private val CONSUMER_NAV_SCRIPT = """
     const enabled=state.renderingActive&&state.buildingsEnabled&&state.pitch>1;
     const satellite=state.map?.mapType==='satellite'||state.map?.mapType==='hybrid';
     FL.setActive(enabled&&satellite);
-    if(!enabled||satellite)bStop(gl);
+    if(!enabled||satellite){bStop(gl);TR.stop();}
     // Purpose/Invocation: inactive 2D frames perform only pending resource cleanup, with no GL state queries.
     // Contract: retire only our resources after preceding passes restored host bindings; active draws restore state.
     // Visual: regular Apple map panning has no custom 3D pass. Verification: browser touch/GL-call counts.
@@ -1114,7 +1136,7 @@ private val CONSUMER_NAV_SCRIPT = """
     try{
       const mode=satellite?'flyover':'buildings';
       if(BL.mode!==mode){
-        if(satellite){for(const t of BL.tiles.values()){gl.deleteVertexArray(t.vao);gl.deleteBuffer(t.vbo);}BL.tiles.clear();BL.order=[];BL.bytes=0;}
+        if(satellite){for(const t of BL.tiles.values()){gl.deleteVertexArray(t.vao);gl.deleteBuffer(t.vbo);}BL.tiles.clear();BL.order=[];BL.bytes=0;TR.release(gl);}
         else FL.release(gl);
         BL.mode=mode;
       }
@@ -1133,6 +1155,7 @@ private val CONSUMER_NAV_SCRIPT = """
       for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){const x=tx+dx,y=ty+dy;if(y<0||y>=BN)continue;const xx=((x%BN)+BN)%BN,key=xx+'/'+y,t=BL.tiles.get(key);
         if(!t){bFetch(xx,y,key);continue}if(!t.count)continue;
         gl.uniform2f(BL.loc.off,x/BN-cx,(1-(y+1)/BN)-cyUp);gl.bindVertexArray(t.vao);gl.drawArrays(gl.TRIANGLES,0,t.count);drawn++}
+      TR.render(gl,frame,BL.pending.size>0);
       gl.disable(gl.DEPTH_TEST);
       if(drawn!==BL.drawn){BL.drawn=drawn;bReport('drawn tiles='+drawn+' r='+r+' pitch='+(c.pitch*180/Math.PI).toFixed(1))}
     }catch(e){if(BL.err++<3){bReport('render error '+(e&&e.message));bridge()?.onError('3D rendering unavailable',String(e&&e.message||e))}}

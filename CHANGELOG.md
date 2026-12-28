@@ -1,5 +1,7 @@
 # Changelog
 
+- 2026-12-28 12:52 The 3D map now has Apple's street trees: along streets and in parks, where Apple has them. 3D buildings that were missing in some areas, for example around downtown Denver, are back.
+
 - 2026-12-23 16:00 Search works with Apple's new website check. Apple now refuses searches that don't come from its own web page, so the app reuses the map page it already has open, and quietly opens one in the background if that runs out.
 
 - 2026-12-08 23:17 Moving and scrolling the map works again. The earlier change to the blue location dot in 3D has been undone.

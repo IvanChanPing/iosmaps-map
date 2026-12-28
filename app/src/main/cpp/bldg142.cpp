@@ -213,9 +213,14 @@ struct Sps { std::int32_t origin[3]{}; std::vector<AttrDesc> attrs; };
 
 Sps parse_sps(const std::uint8_t* b, std::size_t n) {
     Bits r(b, n); Sps s;
-    r.u(24); r.u(8); r.u(1);
-    for (auto& o : s.origin) o = r.se();
-    r.ue(); r.ue(); r.ue(); r.ue(); r.u(32); r.ue();
+    r.u(24); r.u(8);
+    // Bounding-box flag (Impl +0x34): when 0 the origin and the 4 box fields are absent and the origin stays 0.
+    // Verified 2026-12-04 by running iOS GeoServices gpcc Impl::decode (emu_gpcc_hdr.py) on s73 z15 9652/12303.
+    if (r.u(1)) {
+        for (auto& o : s.origin) o = r.se();
+        r.ue(); r.ue(); r.ue(); r.ue();
+    }
+    r.u(32); r.ue();
     const std::uint32_t count = r.ue();
     if (count > 64) throw DecodeError("bldg attribute count");
     for (std::uint32_t i = 0; i < count; ++i) {
@@ -318,7 +323,11 @@ std::vector<std::uint32_t> decode_topology(const std::uint8_t* payload, std::siz
 }
 
 std::vector<std::uint8_t> inflate_chapter(const std::uint8_t* b, std::size_t n) {
+    // Byte 0 is the chapter's compression flag: 1 = zlib (size + stream follow), 0 = stored as-is. Seen 2026-12-04 on
+    // z15 9659/12311 (1981-byte chapter, flag 0, payload starts with the same header as inflated chapters).
+    if (n >= 1 && b[0] == 0) return std::vector<std::uint8_t>(b + 1, b + n);
     if (n < 5) throw DecodeError("bldg chapter prefix");
+    if (b[0] != 1) throw DecodeError("bldg chapter compression");
     std::size_t capacity = std::max<std::size_t>(le32(b + 1), 4096);
     if (capacity > (64u << 20)) capacity = 64u << 20;
     for (int attempt = 0; attempt < 6; ++attempt) {
@@ -333,6 +342,39 @@ std::vector<std::uint8_t> inflate_chapter(const std::uint8_t* b, std::size_t n) 
 }
 
 }  // namespace
+
+PointCloud decode_point_cloud(const std::uint8_t* data, std::size_t size) {
+    PointCloud pc; Sps sps; bool haveSps = false, dup = true; std::size_t at = 0;
+    std::vector<Point> points;
+    while (at + 5 <= size) {
+        const std::uint8_t type = data[at];
+        const std::uint32_t len = (std::uint32_t{data[at + 1]} << 24) | (data[at + 2] << 16) | (data[at + 3] << 8) | data[at + 4];
+        at += 5;
+        if (len > size - at) throw DecodeError("gpcc tlv length");
+        const std::uint8_t* pl = data + at; at += len;
+        if (type == 0) { sps = parse_sps(pl, len); haveSps = true; pc.attrs.clear(); for (const auto& d : sps.attrs) pc.attrs.push_back({d.dims, d.bits, d.label, {}}); }
+        else if (type == 1) { Bits r(pl, len); r.ue(); r.ue(); r.u(1); r.u(1); dup = r.u(1) == 0; }
+        else if (type == 2) {
+            Bits r(pl, len);
+            for (int i = 0; i < 7; ++i) r.ue();
+            const std::uint32_t depth = r.ue(), count = r.ue();
+            const std::size_t hdr = r.alignedBytes();
+            if (count > (1u << 22)) throw DecodeError("gpcc point count");
+            points = decode_slice(pl + hdr, len - hdr, depth, count, dup);
+        } else if (type == 4) {
+            if (!haveSps) throw DecodeError("gpcc attribute before SPS");
+            Bits r(pl, len); r.ue(); const std::uint32_t idx = r.ue(); r.ue();
+            if (idx >= pc.attrs.size()) throw DecodeError("gpcc attribute index");
+            auto& a = pc.attrs[idx];
+            Bits v(pl + r.alignedBytes(), len - r.alignedBytes());
+            a.values.clear(); a.values.reserve(points.size() * a.dims);
+            for (std::size_t i = 0; i < points.size() * a.dims; ++i) a.values.push_back(v.u(a.bits));
+        }
+    }
+    pc.points.reserve(points.size());
+    for (const auto& p : points) pc.points.push_back({p.x, p.y, p.z});
+    return pc;
+}
 
 BuildingTopology building_topology(const std::uint8_t* raw, std::size_t size) {
     BuildingTopology t;
