@@ -77,6 +77,9 @@ class MainActivity : ComponentActivity() {
         if (result.values.any { it }) centerOnUser()
     }
 
+    /** Tunnel beacons (TunnelBeacons.kt): Android's "Nearby devices" window, once, at the first start; refused = the tunnel estimate as before. */
+    private val beaconPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { TunnelBeacons.permissionAnswered() }
+
     /** Updater: Android's installer for a downloaded build; its result ends the updater's hold on the file. */
     private val updateInstaller = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { Updater.installerReturned(this) }
     internal fun launchUpdateInstaller(intent: Intent) { updateInstaller.launch(intent) }
@@ -367,6 +370,7 @@ class MainActivity : ComponentActivity() {
         searchResetGeneration++
         userPositionCache.start()
         Updater.onOpen(this) // newer GitHub release -> pop-up (Updater.kt)
+        if (TunnelBeacons.firstAsk(this)) beaconPermission.launch(Manifest.permission.BLUETOOTH_SCAN)
     }
     override fun onResume() {
         super.onResume(); map.onResume()

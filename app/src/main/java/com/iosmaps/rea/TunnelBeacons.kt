@@ -34,8 +34,8 @@ import org.json.JSONObject
  * small_issues.rs beacon_position works out the position, which goes in like one from GPS. Everything else keeps the way it was: no
  * permission, Bluetooth off, nothing heard or nothing believable = no position from here, and the trip's own tunnel estimate runs (from the
  * last beacon, if there was one). A good GPS position always wins.
- * Switched off = a test in the background (owner 2026-12-28): the same listening, where Android allows it without asking (permission given
- * before, or Android 10 / 11), but the position is never touched. After a drive through a listed tunnel one word goes to a mailbox at ntfy.sh:
+ * Switched off = a test in the background (owner 2026-12-28): the same listening, where Android allows it (asked once at the first start;
+ * Android 10 / 11 need no asking), but the position is never touched. After a drive through a listed tunnel one word goes to a mailbox at ntfy.sh:
  * "yes" (the beacons fitted GPS at both ends, small_issues.rs tunnel_test) or "no". Nothing else, no place, no phone, no name.
  * Places: assets/tunnel-beacons.json, {"format":1,"beacons":[[number, lat, lng, source], ...]}, now New York's own list (MTA).
  * OPEN: that the MTA's number is the 6-byte number on the air (no real tunnel heard yet); a number not in the list does nothing.
@@ -98,7 +98,7 @@ internal class TunnelBeacons(private val context: Context, private val onPositio
             if (f != null && t != null) { v[6] = f[0]; v[7] = f[1]; v[8] = (f[2] - gpsAtMs) / 1000; v[9] = t[0]; v[10] = t[1]; v[11] = (now - t[2]) / 1000 }
             v[12] = path
             p.forEachIndexed { i, at -> v[13 + 2 * i] = at[0]; v[14 + 2 * i] = at[1] }
-            SmallIssues.values(17, v).singleOrNull()?.let { send(if (it == 1.0) "yes" else "no") }
+            SmallIssues.values(16, v).singleOrNull()?.let { send(if (it == 1.0) "yes" else "no") }
         }
         forget()
     }
@@ -236,7 +236,6 @@ internal class TunnelBeacons(private val context: Context, private val onPositio
 
         /** The permission was answered. */
         fun permissionAnswered() { active?.look() }
-        private var asked = false
         @Volatile private var list: Map<Long, DoubleArray>? = null
 
         /** The list, read once; one that cannot be read is empty, which closes the gate. */
@@ -252,16 +251,15 @@ internal class TunnelBeacons(private val context: Context, private val onPositio
             (Build.VERSION.SDK_INT < 31 || context.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED) &&
                 context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
-        /** Ask for the permission now? Once per run of the app, and only for a route ([line] = lat, lng, lat, ...) that passes known beacons. */
-        fun shouldAsk(context: Context, line: DoubleArray): Boolean {
-            if (Build.VERSION.SDK_INT < 31 || asked || !isOn(context) || allowed(context) || !context.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)) return false
-            val p = places(context).values
-            val v = DoubleArray(1 + 2 * p.size + line.size); v[0] = p.size.toDouble()
-            p.forEachIndexed { i, at -> v[1 + 2 * i] = at[0]; v[2 + 2 * i] = at[1] }
-            line.copyInto(v, 1 + 2 * p.size)
-            asked = SmallIssues.values(16, v).singleOrNull() == 1.0
-            return asked
+        /** Android's "Nearby devices" window: once, at the first start of the app (owner 2026-12-28). True = show it now. */
+        fun firstAsk(context: Context): Boolean {
+            val p = context.getSharedPreferences("tunnel-beacons", Context.MODE_PRIVATE)
+            if (p.getBoolean("asked", false) || !canAsk(context)) return false
+            p.edit().putBoolean("asked", true).apply()
+            return true
         }
+        /** The permission is missing and the phone has Bluetooth. */
+        fun canAsk(context: Context) = Build.VERSION.SDK_INT >= 31 && !allowed(context) && context.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)
 
         /** The beacon's own number in an Eddystone UID frame, or null when it is not from a tunnel beacon. */
         fun number(frame: ByteArray?): Long? {
