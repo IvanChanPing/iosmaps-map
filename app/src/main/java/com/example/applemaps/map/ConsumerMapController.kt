@@ -892,7 +892,7 @@ private val CONSUMER_NAV_SCRIPT = """
   const bridge = () => window.AndroidConsumerNav;
   const text = v => typeof v === 'string' ? v : '';
   if (window.__consumerNavAdapter) { window.__consumerNavAdapter.reportReady(); return; }
-  const state = {map:null,pin:null,appPin:null,pinOwned:false,pinData:null,browseAnnotations:[],favouriteAnnotations:new Map(),user:null,nav:null,maneuver:null,routeOverlays:[],routePrimary:[],routeLabels:[],attempts:0,raf:false,tracking:false,trackRaf:0,pointer:null,gestureSent:false};
+  const state = {map:null,pin:null,appPin:null,pinOwned:false,pinData:null,browseAnnotations:[],favouriteAnnotations:new Map(),user:null,nav:null,maneuver:null,routeOverlays:[],routePrimary:[],routeLabels:[],attempts:0,raf:false,tracking:false,trackRaf:0,pointer:null,gestureSent:false,pressing:0};
   const style = document.createElement('style');
   style.id = 'consumer-nav-style';
   style.textContent = `
@@ -955,6 +955,7 @@ private val CONSUMER_NAV_SCRIPT = """
   // JavaScript syntax and live Apple place response; the updated Android click path still needs a build.
   function emitSelection(a,initial,frames,source){
     const c=a?.coordinate;if(!c||state.map?.selectedAnnotation!==a)return;
+    if(a.__consumerDropped){bridge()?.onSelected(JSON.stringify({id:'coordinate:'+c.latitude+','+c.longitude,title:'Marked Location',category:'Marked Location',latitude:c.latitude,longitude:c.longitude,source:'dropped-pin'}));return}
     const ownId=text(a.__consumerId)||text(a.id)||text(a.placeId);
     const now=urlPlaceId();const changedId=now&&now!==initial?now:'';
     const publish=id=>{
@@ -968,6 +969,21 @@ private val CONSUMER_NAV_SCRIPT = """
       a.fetchPlace((error,p)=>{if(error)console.warn('Selected Apple place lookup failed');publish(text(p?.id))});
     }else publish('');
   }
+  // Purpose/Invocation: a long press. Apple's page itself drops and selects a "Marked Location" pin; MapKit announces it with
+  // 'long-press', the page's select event follows a few ms later. That pin IS our pin: adding one of ours deselected Apple's,
+  // which closed Apple's card, shrank its pin and left three markers on one spot (reproduced 2026-12-28, longpress.py).
+  // Contract: one onLongPress per press; without a pin from the page within 300 ms the native card gets the bare point.
+  function droppedPin(a){
+    if(!state.pressing)return false;
+    clearTimeout(state.pressing);state.pressing=0;
+    if(state.pinOwned)releasePin();state.pin=a;state.pinOwned=false;a.__consumerDropped=true;
+    longPress(a.coordinate);return true;
+  }
+  function longPress(c){bridge()?.onLongPress(JSON.stringify({latitude:c.latitude,longitude:c.longitude}))}
+  function watchLongPress(m){m.addEventListener('long-press',e=>{
+    const c=e.pointOnPage&&m.convertPointOnPageToCoordinate(e.pointOnPage);
+    clearTimeout(state.pressing);state.pressing=setTimeout(()=>{state.pressing=0;if(c)longPress(c)},300);
+  })}
   function sameCoordinate(a,p){const c=a?.coordinate;return !!c&&Math.abs(c.latitude-p.latitude)<1e-7&&Math.abs(c.longitude-p.longitude)<1e-7}
   function releasePin(){if(state.pinOwned&&state.pin&&state.map)state.map.removeAnnotation(state.pin);if(state.map?.selectedAnnotation===state.pin)state.map.selectedAnnotation=null;state.pin=null;state.appPin=null;state.pinOwned=false;state.pinData=null}
   // Purpose/Invocation: native card echo reuses the already selected category/favourite/search annotation.
@@ -983,7 +999,8 @@ private val CONSUMER_NAV_SCRIPT = """
         [...state.favouriteAnnotations.values(),...state.browseAnnotations].find(a=>samePlace(a,p));
       if(existing){if(state.pinOwned&&state.pin!==existing)releasePin();state.pin=existing;state.pinOwned=existing===state.appPin;state.pinData=p;if(state.map.selectedAnnotation!==existing)state.map.selectedAnnotation=existing;return}
     }
-    if(!samePlace(state.pin,p)||!sameCoordinate(state.pin,p)){
+    const applesPin=!p.isPlace&&!state.pinOwned&&sameCoordinate(state.pin,p);   // the page's own dropped pin: keep it
+    if(!applesPin&&(!samePlace(state.pin,p)||!sameCoordinate(state.pin,p))){
       if(typeof mapkit.MarkerAnnotation!=='function'){bridge()?.onError('Apple marker unavailable','Consumer map did not expose MarkerAnnotation');return}
       releasePin();state.pin=new mapkit.MarkerAnnotation(new mapkit.Coordinate(p.latitude,p.longitude),{title:p.title||'',color:p.isPlace?'#007aff':(p.color||'#ff3b30')});
       state.pin.__consumerId=p.id;state.appPin=state.pin;state.pinOwned=true;state.map.addAnnotation(state.pin);
@@ -1154,12 +1171,22 @@ private val CONSUMER_NAV_SCRIPT = """
       let drawn=0;
       for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){const x=tx+dx,y=ty+dy;if(y<0||y>=BN)continue;const xx=((x%BN)+BN)%BN,key=xx+'/'+y,t=BL.tiles.get(key);
         if(!t){bFetch(xx,y,key);continue}if(!t.count)continue;
-        gl.uniform2f(BL.loc.off,x/BN-cx,(1-(y+1)/BN)-cyUp);gl.bindVertexArray(t.vao);gl.drawArrays(gl.TRIANGLES,0,t.count);drawn++}
+        const ox=x/BN-cx,oy=(1-(y+1)/BN)-cyUp;if(!bInView(VP,ox,oy,1/BN,1000/(40075016.686*Math.cos(lat))))continue;
+        gl.uniform2f(BL.loc.off,ox,oy);gl.bindVertexArray(t.vao);gl.drawArrays(gl.TRIANGLES,0,t.count);drawn++}
       TR.render(gl,frame,BL.pending.size>0);
       gl.disable(gl.DEPTH_TEST);
       if(drawn!==BL.drawn){BL.drawn=drawn;bReport('drawn tiles='+drawn+' r='+r+' pitch='+(c.pitch*180/Math.PI).toFixed(1))}
     }catch(e){if(BL.err++<3){bReport('render error '+(e&&e.message));bridge()?.onError('3D rendering unavailable',String(e&&e.message||e))}}
     finally{IosFlyoverRenderer.restoreState(gl,saved,drew)}
+  }
+  // Is any of a building tile in the picture? Its box: the tile plus an eighth on each side (border buildings reach ~0.1 past the edge,
+  // bldg142.hpp) and 1000 m high. False only when all 8 corners lie beyond the same side of the picture or behind the camera.
+  function bInView(m,x,y,size,high){
+    const out=[0,0,0,0,0];
+    for(let i=0;i<8;i++){const px=x+(i&1?1.125:-0.125)*size,py=y+(i&2?1.125:-0.125)*size,pz=i&4?high:0;
+      const cx=m[0]*px+m[4]*py+m[8]*pz+m[12],cy=m[1]*px+m[5]*py+m[9]*pz+m[13],w=m[3]*px+m[7]*py+m[11]*pz+m[15];
+      if(cx<-w)out[0]++;if(cx>w)out[1]++;if(cy<-w)out[2]++;if(cy>w)out[3]++;if(w<=0)out[4]++;}
+    return !out.includes(8);
   }
   function installBuildings(m){
     if(BL.layer)return;if(!window.mapkit||!mapkit.WebGLLayer||!mapkit.MapLayer){bReport('no WebGLLayer api');return}
@@ -1190,7 +1217,7 @@ private val CONSUMER_NAV_SCRIPT = """
   // Contract: use MapKit's supported zero minimum; retain its renderer clamp and default maximum distance.
   // Visual: maps reach zoom24; the native bootstrap adapter also enables Apple's higher-zoom imagery sources.
   // Verification: live touch pinch reaches24 with fresh satellite/hybrid imagery requests and zoom-out checks.
-  function install(){viewport();const m=window.mapkit?.maps?.[0];if(!m){if(++state.attempts<900)requestAnimationFrame(install);else bridge()?.onError('Consumer map','Timed out waiting for maps.apple.com renderer');return}state.map=m;m.cameraZoomRange=new mapkit.CameraZoomRange({minCameraDistance:0});installBuildings(m);m.isScrollEnabled=true;m.isZoomEnabled=true;m.isRotationEnabled=true;m.showsCompass=mapkit.FeatureVisibility.Visible;m.addEventListener('select',e=>{if(Number.isInteger(e.overlay?.__consumerRouteIndex)){bridge()?.onRoute(e.overlay.__consumerRouteIndex);return}const a=e.annotation||m.selectedAnnotation;if(!a)return;const browse=state.browseAnnotations.includes(a)||state.favouriteAnnotations.get(a.__consumerId)===a;if(a!==state.pin){if(state.pinOwned)releasePin();state.pin=a;state.pinOwned=a===state.appPin}emitSelection(a,urlPlaceId(),30,state.pinOwned?'app-marker':(browse?'apple-browse-marker':'apple-place'))});m.addEventListener('region-change-start',startTracking);m.addEventListener('region-change-end',()=>{stopTracking();publishCamera()});const target=document.querySelector('#shell-map')||document.body;target.addEventListener('pointerdown',e=>{state.pointer={x:e.clientX,y:e.clientY,time:performance.now()};state.gestureSent=false},true);target.addEventListener('pointermove',e=>{if(!state.pointer)return;const d=Math.hypot(e.clientX-state.pointer.x,e.clientY-state.pointer.y);if(d>6&&!state.gestureSent){state.gestureSent=true;bridge()?.onGesture()}},true);target.addEventListener('pointerup',e=>{const p=state.pointer;state.pointer=null;if(!p)return;const d=Math.hypot(e.clientX-p.x,e.clientY-p.y);if(performance.now()-p.time>=500&&d<12){const c=m.convertPointOnPageToCoordinate(new DOMPoint(e.clientX,e.clientY));if(c)bridge()?.onLongPress(JSON.stringify({latitude:c.latitude,longitude:c.longitude}))}},true);bridge()?.onCamera(JSON.stringify({event:'controls',scroll:m.isScrollEnabled,zoom:m.isZoomEnabled,rotation:m.isRotationEnabled,compass:String(m.showsCompass)}));publishCamera();bridge()?.onReady()}
+  function install(){viewport();const m=window.mapkit?.maps?.[0];if(!m){if(++state.attempts<900)requestAnimationFrame(install);else bridge()?.onError('Consumer map','Timed out waiting for maps.apple.com renderer');return}state.map=m;m.cameraZoomRange=new mapkit.CameraZoomRange({minCameraDistance:0});installBuildings(m);m.isScrollEnabled=true;m.isZoomEnabled=true;m.isRotationEnabled=true;m.showsCompass=mapkit.FeatureVisibility.Visible;m.addEventListener('select',e=>{if(Number.isInteger(e.overlay?.__consumerRouteIndex)){bridge()?.onRoute(e.overlay.__consumerRouteIndex);return}const a=e.annotation||m.selectedAnnotation;if(!a||droppedPin(a))return;const browse=state.browseAnnotations.includes(a)||state.favouriteAnnotations.get(a.__consumerId)===a;if(a!==state.pin){if(state.pinOwned)releasePin();state.pin=a;state.pinOwned=a===state.appPin}emitSelection(a,urlPlaceId(),30,state.pinOwned?'app-marker':(browse?'apple-browse-marker':'apple-place'))});m.addEventListener('region-change-start',startTracking);m.addEventListener('region-change-end',()=>{stopTracking();publishCamera()});const target=document.querySelector('#shell-map')||document.body;target.addEventListener('pointerdown',e=>{state.pointer={x:e.clientX,y:e.clientY};state.gestureSent=false},true);target.addEventListener('pointermove',e=>{if(!state.pointer)return;const d=Math.hypot(e.clientX-state.pointer.x,e.clientY-state.pointer.y);if(d>6&&!state.gestureSent){state.gestureSent=true;bridge()?.onGesture()}},true);target.addEventListener('pointerup',()=>{state.pointer=null},true);watchLongPress(m);bridge()?.onCamera(JSON.stringify({event:'controls',scroll:m.isScrollEnabled,zoom:m.isZoomEnabled,rotation:m.isRotationEnabled,compass:String(m.showsCompass)}));publishCamera();bridge()?.onReady()}
   addEventListener('resize',viewport);visualViewport?.addEventListener('resize',viewport);
   window.__consumerNavAdapter={setPin,setBrowsePlaces,setFavouritePlaces,setUserLocation,setNavigationPose,setNavigationManeuver,clearNavigation,setRoutes,clearRoutes,setRouteProgress,setMapType,setPitch,setBuildings3DEnabled,setRenderingActive,setFlyoverResources,setCamera,setBottomPadding,fitItems,reportReady};
   install();

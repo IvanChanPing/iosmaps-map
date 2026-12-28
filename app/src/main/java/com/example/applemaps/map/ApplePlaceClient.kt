@@ -53,22 +53,44 @@ internal object ApplePlaceClient {
         return parsePlace(query, lat, lon, html)
     }
 
+    /**
+     * The address at a dropped pin, from the same request maps.apple.com sends after a long press (needs no bot-check cookie,
+     * tested 2026-12-28). Name = "245 E 25th St", or the sea / park where there is no street. Null = Apple has nothing there.
+     */
+    fun addressAt(lat: Double, lon: Double): Place? {
+        val body = JSONObject()
+            .put("latlong", JSONObject().put("lat", lat).put("lng", lon))
+            .put("analyticMetadata", analyticMetadata())
+            .put("dcc", "US")
+        val raw = JSONObject(post("https://maps.apple.com/data/rev-geo", body)).optJSONArray("mapsResult")
+            ?.optJSONObject(0)?.optJSONObject("place") ?: return null
+        val components = raw.optJSONArray("component")
+        val street = (0 until (components?.length() ?: 0)).mapNotNull { components?.optJSONObject(it) }
+            .firstOrNull { it.optString("type") == "COMPONENT_TYPE_ADDRESS_OBJECT" }?.optJSONArray("value")?.optJSONObject(0)
+            ?.optJSONObject("addressObject")?.optJSONObject("address")?.optJSONObject("structuredAddress")
+        // "Kips Bay, Manhattan", as on Apple's card
+        val area = listOfNotNull(street?.optJSONArray("dependentLocality")?.optString(0), street?.optString("subLocality"))
+            .filter { it.isNotBlank() }.distinct().joinToString(", ")
+        val place = parseRawPlace("Marked Location", lat, lon, raw)
+        // airportDetails: the road access points in this reply would show an "Airport Directory" on a plain street address
+        return place.copy(category = "Marked Location", locality = area.ifBlank { place.locality }, lat = lat, lon = lon, airportDetails = null)
+    }
+
+    private fun analyticMetadata() = JSONObject()
+        .put("appIdentifier", "com.apple.MapsWeb")
+        .put("appMajorVersion", "1")
+        .put("appMinorVersion", "1.7.372")
+        .put("isInternalInstall", false)
+        .put("isFromAPI", false)
+        .put("serviceTag", JSONObject().put("tag", "00000000-0000-0000-0000-000000000000"))
+        .put("sessionId", JSONObject().put("high", 1).put("low", 1))
+
     private fun autocomplete(query: String, lat: Double, lon: Double): String? {
         val body = JSONObject()
             .put("q", query)
             .put("latlong", JSONObject().put("lat", lat).put("lng", lon))
             .put("span", JSONObject().put("latitudeDelta", 0.05).put("longitudeDelta", 0.05))
-            .put(
-                "analyticMetadata",
-                JSONObject()
-                    .put("appIdentifier", "com.apple.MapsWeb")
-                    .put("appMajorVersion", "1")
-                    .put("appMinorVersion", "1.7.372")
-                    .put("isInternalInstall", false)
-                    .put("isFromAPI", false)
-                    .put("serviceTag", JSONObject().put("tag", "00000000-0000-0000-0000-000000000000"))
-                    .put("sessionId", JSONObject().put("high", 1).put("low", 1)),
-            )
+            .put("analyticMetadata", analyticMetadata())
             .put("dcc", "US")
         val response = post("https://maps.apple.com/data/search-autocomplete", body)
         return placeIdPattern.find(response)?.groupValues?.get(1)

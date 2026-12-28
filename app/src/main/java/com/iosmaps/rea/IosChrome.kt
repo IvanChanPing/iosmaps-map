@@ -409,12 +409,12 @@ internal fun MapModesPanel(
 }
 
 /** Purpose: expose the existing Traffic/Labels row as one labelled, checked accessibility switch.
- * Invocation: MapModesPanel. Contract: Foundation toggleable owns input/state semantics and calls onChange once;
+ * Invocation: MapModesPanel and the profile button's AppSettingsDialog. Contract: Foundation toggleable owns input/state semantics and calls onChange once;
  * IosSwitch remains decorative, so it creates no second focus target or action.
  * Visual: existing 48 dp row, text and animated track/thumb unchanged.
  * Verification: source modifier/caller review; Android compilation and TalkBack interaction pending. */
 @Composable
-private fun SwitchRow(title: String, on: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, on: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().height(48.dp).toggleable(value = on, role = Role.Switch, onValueChange = onChange).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -472,6 +472,7 @@ object PlaceDetailsStore {
             val value = PlaceSearch.fetchDetails(id, force)?.let(::PlaceDetails)
             main.post {
                 if (g != gen || id != forId) return@post
+                if (value != null) PlaceSearch.nameDropped(id, value.source)
                 details = value; state = if (value == null) PlaceLoadState.Failed else PlaceLoadState.Ready
             }
         }

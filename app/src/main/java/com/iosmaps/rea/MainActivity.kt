@@ -77,6 +77,10 @@ class MainActivity : ComponentActivity() {
         if (result.values.any { it }) centerOnUser()
     }
 
+    /** Updater: Android's installer for a downloaded build; its result ends the updater's hold on the file. */
+    private val updateInstaller = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { Updater.installerReturned(this) }
+    internal fun launchUpdateInstaller(intent: Intent) { updateInstaller.launch(intent) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Directions.bindDataSource(navigationDataSource)
@@ -137,7 +141,7 @@ class MainActivity : ComponentActivity() {
         MapChromeState.onRecenterTap = ::onLocationTap
         PlaceSearch.biasProvider = { map.center().let { it.latitude to it.longitude } }
         PlaceSearch.onResultsShown = { places ->
-            map.setBrowsePlaces(places)
+            map.setBrowsePlaces(places.filterNot { PlaceSearch.isDropped(it.id) }) // a dropped pin already has its marker
             if (places.size == 1) map.centerOn(MapCoordinate(places[0].lat, places[0].lon), zoom = 16.0)
             else if (places.isNotEmpty()) map.fitItems()
         }
@@ -150,11 +154,11 @@ class MainActivity : ComponentActivity() {
             val coordinate = MapCoordinate(place.lat, place.lon)
             map.centerOn(coordinate, zoom = 16.0)
             // Purpose/Invocation: card selection retains the map's category marker by place identity.
-            // Contract: only an explicit coordinate-only Marked Location uses the red dropped pin.
+            // Contract: only an explicit coordinate-only Marked Location uses the red dropped pin (Apple's own, kept selected = large).
             // Visual: no red intermediate marker for a business. Verification: source checks; UI pending.
-            val dropped = place.id.startsWith("apple:") && place.name == "Marked Location"
-            map.setPin(coordinate, !dropped, if (dropped) Color.Red else Color(0xFF007AFF), null,
-                place.name, placeId = if (dropped) null else place.id)
+            val dropped = PlaceSearch.isDropped(place.id)
+            map.setPin(coordinate, true, if (dropped) Color.Red else Color(0xFF007AFF), null,
+                if (dropped) "Marked Location" else place.name, placeId = if (dropped) null else place.id)
             locationState = LocationState.Off
         }
         Directions.onRoutesChanged = ::drawRoutes
@@ -205,6 +209,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             PlacePhotoGalleryHost()
+            UpdateDialog(this@MainActivity) // "Build N is available" pop-up (Updater.kt)
         }
         drawRoutes()
     }
@@ -361,6 +366,7 @@ class MainActivity : ComponentActivity() {
         PlaceSearch.clear()
         searchResetGeneration++
         userPositionCache.start()
+        Updater.onOpen(this) // newer GitHub release -> pop-up (Updater.kt)
     }
     override fun onResume() {
         super.onResume(); map.onResume()

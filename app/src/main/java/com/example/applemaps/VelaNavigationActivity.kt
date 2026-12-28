@@ -10,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -47,6 +48,7 @@ class VelaNavigationActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        openCount.intValue++
 
         val latitude = intent.getDoubleExtra(EXTRA_LATITUDE, Double.NaN)
         val longitude = intent.getDoubleExtra(EXTRA_LONGITUDE, Double.NaN)
@@ -163,7 +165,16 @@ class VelaNavigationActivity : ComponentActivity() {
         super.onStop()
     }
 
+    override fun onDestroy() {
+        openCount.intValue--
+        super.onDestroy()
+    }
+
     companion object {
+        /** Navigation screens alive, picture-in-picture included; the update pop-up waits until this is 0. */
+        private val openCount = mutableIntStateOf(0)
+        val isOpen: Boolean get() = openCount.intValue > 0
+
         private const val EXTRA_LATITUDE = "vela.destination.latitude"
         private const val EXTRA_LONGITUDE = "vela.destination.longitude"
         private const val EXTRA_LABEL = "vela.destination.label"

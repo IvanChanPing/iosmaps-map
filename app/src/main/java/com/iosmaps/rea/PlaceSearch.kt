@@ -123,17 +123,18 @@ object PlaceSearch {
 
     /** Purpose: retrieve Apple's complete place object. Invocation: card worker/stop resolution.
      * Contract: restore donor enrichment for named map selections even when the bridge has no Place ID.
-     * Only an explicit dropped Marked Location stays coordinate-only. The existing Apple client resolves
+     * A dropped Marked Location gets the address at its point (bare point if Apple has none). The existing Apple client resolves
      * name/coordinates on the worker; failures return null so the card offers Retry, never false Ready.
      * Force bypasses cache for explicit Retry. Visual: rich business card after lookup.
      * Verification: donor selection/repository chain and live Apple response; updated Android UI pending. */
     fun fetchDetails(id: String, force: Boolean = false): com.example.applemaps.map.Place? {
         if (!force) synchronized(richCache) { richCache[id] }?.let { return it }
         val point = applePlace(id)
-        if (point?.name == "Marked Location") return com.example.applemaps.map.Place(point.name, point.type ?: "Marked Location",
-            "", point.address.orEmpty(), point.lat, point.lon)
         return try {
-            com.example.applemaps.map.ApplePlaceClient.lookup(
+            if (point != null && isDropped(id)) com.example.applemaps.map.ApplePlaceClient.addressAt(point.lat, point.lon)
+                .let { it ?: com.example.applemaps.map.Place(point.name, point.name, "", "", point.lat, point.lon) }
+                .also { synchronized(richCache) { richCache[id] = it } }
+            else com.example.applemaps.map.ApplePlaceClient.lookup(
                 point?.name.orEmpty(), point?.lat ?: 0.0, point?.lon ?: 0.0,
                 if (point == null) id else null,
             )?.also {
@@ -141,6 +142,23 @@ object PlaceSearch {
             }
         } catch (e: Exception) { DiagLog.post("Apple details failed ${e.javaClass.simpleName}"); null }
     }
+    /** A pin dropped by a long press; its ID keeps "Marked Location" also after [nameDropped] gave it its address. */
+    fun isDropped(id: String) = applePlace(id)?.name == "Marked Location"
+
+    /** The address of a dropped pin has arrived: it becomes the name on the card, in Recents, sharing and directions, as on iPhone. */
+    fun nameDropped(id: String, found: com.example.applemaps.map.Place) {
+        val index = results.indexOfFirst { it.id == id }
+        if (index < 0) return
+        val named = withAddress(results[index], found)
+        if (named == results[index]) return
+        results[index] = named
+        appCtx?.let { RecentSearches.addPlace(it, named) }
+    }
+
+    private fun withAddress(place: PlaceResult, found: com.example.applemaps.map.Place?) =
+        if (found == null || !isDropped(place.id) || found.name == "Marked Location") place
+        else place.copy(name = found.name, address = found.address.takeIf { it.isNotBlank() }, type = "Marked Location")
+
     fun resolvePlace(id: String): PlaceResult? = applePlace(id) ?: fetchDetails(id)?.let { result(id, it) }
 
     fun openPlaceId(id: String) {
@@ -154,7 +172,9 @@ object PlaceSearch {
             }
         }.start()
     }
-    fun openMapPlace(place: PlaceResult) {
+    fun openMapPlace(picked: PlaceResult) {
+        // A dropped pin opened again (tap on the pin, Recents): its address is already known, so no new details arrive to name it.
+        val place = withAddress(picked, synchronized(richCache) { richCache[picked.id] })
         generation++; lastSearchQuery = null
         suggestions.clear(); results.clear(); results.add(place); status = null
         onResultsShown(listOf(place)); select(place)

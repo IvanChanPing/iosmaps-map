@@ -80,6 +80,9 @@ jobs:
           (cd vendor/Vela && grep -E '  (app/src/main/assets/flock_cameras.bin|docs/screenshots/(01-map|08-map-light).png)$' ../../vela-upstream.sha256 | sha256sum --check -)
 
       - name: Compile APK
+        env:
+          # The app compares this with the newest release (Updater.kt); 0 = unpublished build, never checks.
+          RELEASE_BUILD_NUMBER: ${{ (github.event_name == 'push' || inputs.publish_release) && github.run_number || '0' }}
         run: ./gradlew --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process :app:assembleRelease
 
       - name: Verify and stage APK
@@ -112,9 +115,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Release notes = the newest CHANGELOG.md line, without its date (user-facing words only).
-          latest=$(grep -m1 '^- ' CHANGELOG.md | sed -E 's/^- [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} //')
-          { echo "## What's new"; echo; echo "${latest:-Updated build.}"; } > "$RUNNER_TEMP/release-notes.md"
+          # Release notes = every CHANGELOG.md line added since the previous release, without its date. The app's update
+          # pop-up (Updater.kt) shows these lines.
+          previous=$(gh release view --json tagName --jq .tagName)
+          gh api -H 'Accept: application/vnd.github.raw' "repos/$GITHUB_REPOSITORY/contents/CHANGELOG.md?ref=$previous" > "$RUNNER_TEMP/old-changelog.md"
+          test -s "$RUNNER_TEMP/old-changelog.md"
+          grep '^- ' CHANGELOG.md | { grep -vxFf "$RUNNER_TEMP/old-changelog.md" || true; } \
+            | sed -E 's/^- [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} /- /' > "$RUNNER_TEMP/new-lines.md"
+          test -s "$RUNNER_TEMP/new-lines.md" || echo '- Updated build.' > "$RUNNER_TEMP/new-lines.md"
+          { echo "## What's new"; echo; cat "$RUNNER_TEMP/new-lines.md"; } > "$RUNNER_TEMP/release-notes.md"
           gh release create "ci-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}" \
             iosmaps-apple-web-release.apk iosmaps-apple-web-release.apk.sha256 \
             --target "$GITHUB_SHA" \

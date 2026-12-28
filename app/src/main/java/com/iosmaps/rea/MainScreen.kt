@@ -983,11 +983,14 @@ private fun SearchHeader(query: String, searching: Boolean, onQueryChange: (Stri
         Crossfade(targetState = searching, animationSpec = tween(200, easing = FastOutSlowInEasing), label = "searchAccessory") { showClose ->
         val active = enabled && showClose == searching
         Box(Modifier.then(if (active) Modifier else Modifier.clearAndSetSemantics {})) {
+        // A tap on the profile button opens AppSettingsDialog: installed build and the "Check for updates" switch (Updater.kt).
+        var settingsOpen by remember { mutableStateOf(false) }
+        if (settingsOpen) AppSettingsDialog { settingsOpen = false }
         if (showClose) SearchCloseButton(onClose, enabled = active) else Box(
             // avatarCircle — 40 circle at the bar's right end in the screenshot layout (44 REA button otherwise)
             Modifier.size(if (DevFlags.screenshotLayout) 36.dp else Verified.profileButton).clip(CircleShape)
                 // Developer toggle: long-press the profile button to switch REA <-> screenshot layout.
-                .pointerInput(active) { if (active) detectTapGestures(onLongPress = { DevFlags.toggle(context) }) }
+                .pointerInput(active) { if (active) detectTapGestures(onLongPress = { DevFlags.toggle(context) }, onTap = { settingsOpen = true }) }
                 .padding(Verified.profileContentInset),
             contentAlignment = Alignment.Center,
         ) {

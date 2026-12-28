@@ -25,4 +25,12 @@ internal object SmallIssues {
         policy(7, loaded.toDouble(), now.toDouble(), ttl.toDouble(), flag(loading)).single() != 0.0
     /** Proximity retains ready content or an active attempt; a completed failure stays retryable. */
     fun reusable(near: Boolean, ready: Boolean, loading: Boolean) = policy(8, flag(near), flag(ready), flag(loading)).single() != 0.0
+    /** Updater: a reply counts only while its request is still the newest one. */
+    fun current(expected: Int, actual: Int) = policy(9, expected.toDouble(), actual.toDouble()).single() != 0.0
+    /** Updater: may this downloaded APK be deleted (installed or superseded, and nothing is using it)? */
+    fun reclaim(build: Int, installed: Int, retained: Int, protected: Boolean) =
+        policy(13, build.toDouble(), installed.toDouble(), retained.toDouble(), flag(protected)).single() != 0.0
+    /** Updater: earliest next request after GitHub's rate limit, from its HTTP headers. */
+    fun retryDeadline(now: Long, wall: Long, after: Double?, reset: Double?, remaining: Double?) =
+        policy(14, now.toDouble(), wall.toDouble(), after ?: Double.NaN, reset ?: Double.NaN, remaining ?: Double.NaN).single().toLong()
 }
