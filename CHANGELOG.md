@@ -1,5 +1,7 @@
 # Changelog
 
+- 2026-12-28 16:20 In the road tunnels of New York the app now listens to the Bluetooth beacons on the tunnel walls, so your position keeps up where there is no GPS. It asks for permission the first time a route goes through one. Without permission or beacons it estimates your position as before.
+
 - 2026-12-28 13:45 Maps Web now tells you when there is a new version. A pop-up shows everything that changed since yours, with Update and Later. You can turn it off: tap the round profile button and switch off "Check for updates".
 
 - 2026-12-28 13:45 Holding a finger on the map now drops one large pin that stays, instead of pins that flicker and shrink. The card shows the address of that spot, and so do Recents, sharing and directions.
