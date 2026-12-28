@@ -1,5 +1,6 @@
 package com.example.applemaps
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -7,6 +8,7 @@ import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.getValue
@@ -18,6 +20,7 @@ import androidx.lifecycle.lifecycleScope
 import app.vela.core.model.LatLng
 import app.vela.core.location.PositionHelper
 import app.vela.core.model.Place
+import app.vela.core.model.Route
 import app.vela.core.model.TravelMode
 import app.vela.ui.AppVisibility
 import app.vela.ui.map.MapScreen
@@ -46,6 +49,8 @@ import kotlinx.coroutines.launch
 @AndroidEntryPoint
 class VelaNavigationActivity : ComponentActivity() {
     private val vm: MapViewModel by viewModels()
+    /** Tunnel beacons (TunnelBeacons.kt); refused = the tunnel estimate as before. */
+    private val beaconPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { TunnelBeacons.permissionAnswered() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -119,6 +124,7 @@ class VelaNavigationActivity : ComponentActivity() {
         }
 
         lifecycleScope.launch {
+            var beaconRoute: Route? = null
             var roadStarted = false
             var transitStarted = false
             var startedAtMs: Long? = null
@@ -126,6 +132,12 @@ class VelaNavigationActivity : ComponentActivity() {
             var completionJob: Job? = null
             vm.state.collect { state ->
                 TunnelBeacons.wanted = state.navigating && !state.replaying && state.travelMode == TravelMode.DRIVE
+                if (TunnelBeacons.wanted && state.activeRoute !== beaconRoute) {
+                    beaconRoute = state.activeRoute
+                    val line = beaconRoute?.polyline.orEmpty()
+                    if (TunnelBeacons.shouldAsk(this@VelaNavigationActivity, DoubleArray(2 * line.size) { i -> line[i / 2].let { if (i % 2 == 0) it.lat else it.lng } }))
+                        beaconPermission.launch(Manifest.permission.BLUETOOTH_SCAN)
+                }
                 if (state.navigating && !roadStarted) {
                     roadStarted = true
                     startedAtMs = SystemClock.elapsedRealtime()
