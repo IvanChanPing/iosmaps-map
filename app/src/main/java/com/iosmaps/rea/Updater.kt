@@ -314,13 +314,16 @@ internal fun UpdateDialog(a: MainActivity) {
 }
 
 /** appSettingsDialog — white rounded box opened by a tap on the profile button: bold "Maps Web", grey "Build N", the green
- *  "Check for updates" switch and blue "Done". */
+ *  "Check for updates" switch, the green "Tunnel beacons (test)" switch and blue "Done". */
 @Composable
 internal fun AppSettingsDialog(onClose: () -> Unit) {
     val context = LocalContext.current
     CollectionDialog("Maps Web", onClose) {
         BasicText(if (BuildConfig.BUILD_NUMBER > 0) "Build ${BuildConfig.BUILD_NUMBER}" else "Test build", style = updateGray)
         SwitchRow("Check for updates", Updater.enabled) { Updater.setEnabled(context, it) }
+        // tunnelBeaconsRow — second green switch, off by default (TunnelBeacons.kt)
+        var beacons by remember { mutableStateOf(TunnelBeacons.isOn(context)) }
+        SwitchRow("Tunnel beacons (test)", beacons) { beacons = it; TunnelBeacons.setOn(context, it) }
         CollectionAction("Done", onClick = onClose)
     }
 }
