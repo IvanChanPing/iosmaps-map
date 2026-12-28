@@ -19,6 +19,19 @@ import kotlinx.coroutines.flow.flow
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** OURS: positions from somewhere else than Android itself (the app's TunnelBeacons), joined into [LocationProvider.updates]. */
+interface PositionHelper {
+    fun start()
+    fun stop()
+    /** Every position Android gives; false = leave it out, the helper knows better right now. */
+    fun real(l: Location): Boolean
+
+    companion object {
+        /** Set by the app before the first [LocationProvider.updates]; the helper calls the function with each position it has. */
+        @Volatile var create: ((Context, (Location) -> Unit) -> PositionHelper)? = null
+    }
+}
+
 /** One point of a recorded trip, replayed as a synthetic [Location]. */
 data class ReplayFix(val lat: Double, val lng: Double, val t: Long, val bearing: Float, val speed: Float)
 
@@ -85,8 +98,10 @@ class LocationProvider @Inject constructor(
             // onProviderDisabled as soon as a registered provider is off (degoogled devices
             // often have the NETWORK provider present but disabled), so the lambda died with
             // AbstractMethodError on every launch (user report, Android 10).
+            val helper = PositionHelper.create?.invoke(context) { cache(it); trySend(it) }
             val listener = object : LocationListener {
                 override fun onLocationChanged(loc: Location) {
+                    if (helper?.real(loc) == false) return
                     cache(loc)
                     trySend(loc)
                 }
@@ -104,7 +119,8 @@ class LocationProvider @Inject constructor(
                     mgr.requestLocationUpdates(p, minIntervalMs, minDistanceM, listener, Looper.getMainLooper())
                 }
             }
-            awaitClose { mgr.removeUpdates(listener) }
+            helper?.start()
+            awaitClose { helper?.stop(); mgr.removeUpdates(listener) }
         }
 
     /** Replay a recorded trip as a synthetic fix stream — same shape as [updates], so
