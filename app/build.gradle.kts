@@ -20,6 +20,8 @@ android {
         targetSdk = 36
         versionCode = 4
         versionName = "0.4"
+        // N of the release tag "ci-N-attempt", set by build-apk.yml for published builds only; 0 = Updater.kt never checks.
+        buildConfigField("int", "BUILD_NUMBER", (System.getenv("RELEASE_BUILD_NUMBER")?.toIntOrNull() ?: 0).toString())
         // Apple place data and the existing Vela keyless route provider require no personal API key.
         // Keep the original phone ABI policy for Vela's native libraries.
         ndk { abiFilters += "arm64-v8a" }
