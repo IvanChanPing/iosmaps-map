@@ -843,8 +843,10 @@ private fun HomeCard(
     Column(
         modifier
             .then(if (glassFill != null) Modifier.glass(shape, glassFill, raised) else Modifier.clip(shape).background(Provisional.cardColor))
-            .padding(bottom = bottomSafeOffset)
-            .consumeWindowInsets(PaddingValues(bottom = bottomSafeOffset)),
+            // A place has the iPhone card's light grey under its white tiles and runs to the bottom of the screen.
+            .then(if (place != null) Modifier.background(sheetPanel.copy(alpha = (glassFill ?: 1f).coerceIn(0f, 1f))) else Modifier)
+            .padding(bottom = if (place != null) 0.dp else bottomSafeOffset)
+            .consumeWindowInsets(PaddingValues(bottom = if (place != null) 0.dp else bottomSafeOffset)),
     ) {
         Box {
             // headroom sits OUTSIDE the measured header, so the small detent (= header height) stays the thin bar.
@@ -890,7 +892,7 @@ private fun HomeCard(
             // placeActionPill fades in AFTER the sheet finishes expanding (user 2026-11-30), fades out when it moves again.
             androidx.compose.animation.AnimatedVisibility( // FQ: inside Column the ColumnScope overload would win
                 visible = place != null && actionsReady,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp + bottomSafeOffset),
                 enter = fadeIn(tween(Provisional.detentAnimMs / 2)),
                 exit = fadeOut(tween(Provisional.detentAnimMs / 4)),
                 label = "placeActionPill",

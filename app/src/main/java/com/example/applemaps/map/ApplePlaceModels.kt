@@ -8,6 +8,8 @@ data class Review(
     val rating: Int? = null,
     val authorUri: String? = null,
     val relativePublishTime: String? = null,
+    val avatarUrl: String? = null,
+    val url: String? = null,         // vendor page of the review
 )
 
 data class PlaceAttribution(val text: String, val uri: String? = null)
@@ -22,6 +24,9 @@ data class PlacePhoto(
 
 data class PlacePhotoAlbum(val title: String, val photos: List<PlacePhoto>)
 data class PlaceAmenity(val name: String, val symbolName: String? = null)
+
+/** One Apple rating (Overall, Customer Service, ...): [score] is 0..1, shown as a thumbs-up %. */
+data class RatingCategory(val title: String, val score: Double, val count: Int? = null)
 
 data class RestaurantMenuItem(
     val name: String,
@@ -48,6 +53,16 @@ enum class PlaceActionKind { RESERVE, TICKETS, ORDER, SHOWTIMES }
 
 data class PlaceAction(val kind: PlaceActionKind, val url: String)
 
+/** A guide the place is in (Apple PLACE_COLLECTION); [quote] = what the guide says about this place. */
+data class PlaceGuide(
+    val title: String,
+    val publisher: String? = null,
+    val photoUrl: String? = null,
+    val url: String? = null,
+    val placeCount: Int? = null,
+    val quote: String? = null,
+)
+
 data class RelatedPlace(
     val id: String,
     val name: String,
@@ -55,6 +70,7 @@ data class RelatedPlace(
     val ratingMaximum: Double? = null,
     val ratingCount: Int? = null,
     val ratingSource: String? = null,
+    val poiType: Int? = null,   // Apple poiIcon attribute 6 = the map icon's number
 )
 
 data class PlaceBounds(
@@ -96,6 +112,9 @@ data class Place(
     val ratingCount: Int? = null,
     val ratingCountFormatted: String? = null,
     val ratingSource: String? = null,
+    val ratingSourceUrl: String? = null,
+    val ratingLogoUrl: String? = null,
+    val ratingCategories: List<RatingCategory> = emptyList(),
     val priceLevel: Int? = null,   // 1–4 → COST ribbon ($ .. $$$$); null = unknown (Google price_level 0 → null)
     val description: String? = null,
     val aboutAttribution: PlaceAttribution? = null,
@@ -114,6 +133,11 @@ data class Place(
     val placeActions: List<PlaceAction> = emptyList(),
     val menuUrl: String? = null,
     val restaurantMenu: RestaurantMenu? = null,
+    val addressLines: List<String> = emptyList(),   // as Apple splits them; [address] is the same on one line
+    val amenityVisibleCount: Int? = null,           // rows Apple shows before MORE (expandThreshold)
+    val acceptsApplePay: Boolean = false,
+    val acceptsContactless: Boolean = false,
+    val guides: List<PlaceGuide> = emptyList(),
 ) {
     val coords: String
         get() = "%.5f° %s, %.5f° %s".format(abs(lat), if (lat >= 0) "N" else "S", abs(lon), if (lon >= 0) "E" else "W")

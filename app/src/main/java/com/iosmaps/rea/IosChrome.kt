@@ -49,6 +49,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -103,6 +105,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
+import kotlin.math.roundToInt
 import java.util.concurrent.Executors
 
 /**
@@ -149,16 +152,16 @@ internal object ChromeGlass {
     val tileCorner = 12.dp
     val tileRing = 2.5.dp
     val tileGap = 10.dp
-    val actionHeight = 56.dp
-    val actionCorner = 14.dp
+    val actionHeight = 53.dp                  // iPhone card, simulator 2026-12-05
+    val actionCorner = 20.dp
     val blue = Color(0xFF0088FF)              // = Verified.userLocationTint
     val teal = Color(0xFF34C3D6)              // selected map-mode tile ring (recording)
     val blueTint = Color(0x260088FF)
     val green = Color(0xFF34C759)
     val red = Color(0xFFFF3B30)
     val gray = Color(0xFF8E8E93)
-    val photoHeight = 150.dp
-    val photoCorner = 16.dp
+    val photoHeight = 175.dp                  // iPhone card: square pictures, 10 pt apart
+    val photoCorner = 26.dp
     val pillHeight = 44.dp
     const val animMs = 250
     val modeDismissTravel = 24.dp // existing further-down dismissal distance, no longer an expand/collapse trigger
@@ -573,7 +576,7 @@ internal fun PlaceCard(
                 if (moved) { settle(); available } else Velocity.Zero
         }
     }
-    Layout(modifier = modifier.heightIn(max = fullCardHeight).glass(RoundedCornerShape(36.dp)), content = {
+    Layout(modifier = modifier.heightIn(max = fullCardHeight).glass(RoundedCornerShape(36.dp)).background(sheetPanel), content = {
         Box(
             Modifier.fillMaxWidth().pointerInput(place.id) {
                 detectVerticalDragGestures(
@@ -634,8 +637,9 @@ internal fun PlaceHeader(place: PlaceResult, onClose: () -> Unit) {
         }, iconHeight = 16.dp, size = 36.dp)
         Column(Modifier.weight(1f).padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             BasicText(place.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = title17)
-            place.type?.let {
-                BasicText(it, maxLines = 1, style = TextStyle(fontFamily = MapsTypography.family, color = ChromeGlass.gray, fontSize = 13.sp, textAlign = TextAlign.Center))
+            // "Ice Cream Shop · Bedford Stuyvesant, Brooklyn" once Apple's answer is there
+            listOfNotNull(place.type, PlaceDetailsStore.details?.source.takeIf { PlaceDetailsStore.forId == place.id }?.locality?.takeIf { it.isNotBlank() }).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
+                BasicText(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(fontFamily = MapsTypography.family, color = ChromeGlass.gray, fontSize = 13.sp, textAlign = TextAlign.Center))
             }
         }
         CircleIconButton(R.drawable.sf_xmark, "Close", { DiagLog.post("place close"); onClose() }, iconHeight = 13.dp, size = 36.dp)
@@ -671,30 +675,48 @@ internal fun PlaceBody(place: PlaceResult, userLocation: Pair<Double, Double>?) 
             ActionButton(R.drawable.sf_safari_fill, ChromeText.website, primary = false, enabled = d?.website != null, Modifier.weight(1f)) {
                 d?.website?.let { open(Intent(Intent.ACTION_VIEW, Uri.parse(it)), "website") }
             }
+            // Fourth button of a business, as on iPhone: Apple's order link (DoorDash, Uber Eats, ...).
+            d?.source?.placeActions?.firstOrNull { it.kind == com.example.applemaps.map.PlaceActionKind.ORDER }?.let { order ->
+                ActionButton(R.drawable.ic_takeoutbag_and_cup_and_straw_fill, "Order", primary = false, enabled = true, Modifier.weight(1f)) {
+                    open(Intent(Intent.ACTION_VIEW, Uri.parse(order.url)), "order")
+                }
+            }
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(20.dp))
         if (detailState == PlaceLoadState.Failed) {
             BasicText("Details couldn't load. Retry", Modifier.fillMaxWidth().clickable(role = Role.Button) { PlaceDetailsStore.load(place.id) }.padding(16.dp),
                 style = TextStyle(fontFamily = MapsTypography.family, color = ChromeGlass.blue, fontSize = 15.sp))
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            InfoCell(ChromeText.hours, when (d?.openNow) { true -> ChromeText.open; false -> ChromeText.closed; null -> "–" },
-                when (d?.openNow) { true -> ChromeGlass.green; false -> ChromeGlass.red; null -> ChromeGlass.gray }, Modifier.weight(1f))
-            val ratingLabel = (d?.source?.ratingSource ?: "Rating") + (d?.ratingCount?.let { " (${compactCount(it)})" } ?: "")
-            InfoCell(ratingLabel, d?.rating?.let { "★ " + String.format(Locale.US, "%.1f", it) } ?: "–", Color.Black, Modifier.weight(1f))
-            InfoCell(ChromeText.distance, userLocation?.let { formatDistance(it, place) } ?: "–", Color.Black, Modifier.weight(1f))
+        // As on iPhone a cell without a value is left out; dashes only while the details load.
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+            val loading = detailState == PlaceLoadState.Loading
+            if (d?.openNow != null || loading) InfoCell(ChromeText.hours, when (d?.openNow) { true -> ChromeText.open; false -> ChromeText.closed; null -> "–" },
+                when (d?.openNow) { true -> ChromeGlass.green; false -> ChromeGlass.red; null -> ChromeGlass.gray }, Modifier)
+            val overall = d?.source?.ratingCategories?.firstOrNull()
+            if (overall != null) InfoCell(overall.count?.let { if (it == 1) "1 Rating" else "$it Ratings" } ?: "Ratings", " ${(overall.score * 100).roundToInt()}%", Color.Black, Modifier) {
+                InfoIcon(R.drawable.sheet_thumbsup, 14.dp)
+            } else if (d?.rating != null || loading) {
+                val ratingLabel = (d?.source?.ratingSource ?: "Rating") + (d?.ratingCount?.let { " (${compactCount(it)})" } ?: "")
+                InfoCell(ratingLabel, d?.rating?.let { "★ " + String.format(Locale.US, "%.1f", it) } ?: "–", Color.Black, Modifier)
+            }
+            val pay = d?.source?.acceptsApplePay == true; val tap = d?.source?.acceptsContactless == true
+            if (pay || tap) InfoCell("Accepts", "", Color.Black, Modifier) {
+                if (pay) InfoIcon(R.drawable.gtk_applepay, 24.dp)
+                if (tap) InfoIcon(R.drawable.gtk_nfcoval, 24.dp)
+            }
+            if (userLocation != null) InfoCell(ChromeText.distance, formatDistance(userLocation, place), Color.Black, Modifier)
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(20.dp))
         val gallery = d?.source?.let(PlacePhotoGallery::photos).orEmpty()
         androidx.compose.foundation.lazy.LazyRow(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(PlaceSheetTune.tileGapDp.dp),
         ) {
             items(gallery.size) { index ->
                 val photo = gallery[index]
                 var failed by remember(place.id, photo.url) { mutableStateOf(false) }
                 var attempt by remember(place.id, photo.url) { androidx.compose.runtime.mutableIntStateOf(0) }
-                Box(Modifier.height(ChromeGlass.photoHeight).width(ChromeGlass.photoHeight * 1.33f)
+                Box(Modifier.height(ChromeGlass.photoHeight).width(ChromeGlass.photoHeight)
                     .clip(RoundedCornerShape(ChromeGlass.photoCorner)).background(Color(0x14767680))
                     .clickable(role = Role.Button) { PlacePhotoGallery.open(gallery, index) },
                     contentAlignment = Alignment.Center) {
@@ -707,6 +729,7 @@ internal fun PlaceBody(place: PlaceResult, userLocation: Pair<Double, Double>?) 
                     }
                     if (failed) BasicText("Retry photo", Modifier.clickable { failed = false; attempt++ }.padding(12.dp),
                         style = TextStyle(fontFamily = MapsTypography.family, color = ChromeGlass.blue, fontSize = 13.sp))
+                    else PhotoSourceBadge(d?.source?.photoAlbums?.firstNotNullOfOrNull { a -> a.photos.firstOrNull { it.url == photo.url }?.provider })
                 }
             }
         }
@@ -714,14 +737,16 @@ internal fun PlaceBody(place: PlaceResult, userLocation: Pair<Double, Double>?) 
             BasicText("No photos available", Modifier.padding(16.dp),
                 style = TextStyle(fontFamily = MapsTypography.family, color = ChromeGlass.gray, fontSize = 13.sp))
         }
+        Spacer(Modifier.height(PlaceSheetTune.sectionGapDp.dp))
         d?.source?.let { ApplePlaceSections(it, onDirections = { DiagLog.post("place directions (address)"); Directions.open(place) }) }
-        Spacer(Modifier.height(ChromeGlass.pillHeight + 32.dp)) // room for the floating pill
+        // room for the floating pill and, as the body runs to the bottom of the screen, for the navigation buttons
+        Spacer(Modifier.height(ChromeGlass.pillHeight + 32.dp + androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()))
     }
 }
 
 @Composable
 private fun ActionButton(icon: Int, label: String, primary: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val content = if (primary) Color.White else ChromeGlass.blue
+    val content = if (primary) Color.White else if (enabled) ChromeGlass.blue else Color(0xFFB0B0B5)
     Column(
         modifier.height(ChromeGlass.actionHeight).clip(RoundedCornerShape(ChromeGlass.actionCorner))
             .background(if (primary) ChromeGlass.blue else ChromeGlass.blueTint)
@@ -730,7 +755,7 @@ private fun ActionButton(icon: Int, label: String, primary: Boolean, enabled: Bo
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        val a = if (enabled) 1f else 0.4f
+        val a = 1f
         Image(painterResource(icon), contentDescription = null, modifier = Modifier.height(18.dp), colorFilter = ColorFilter.tint(content.copy(alpha = a)))
         Spacer(Modifier.height(4.dp))
         BasicText(label, style = TextStyle(fontFamily = MapsTypography.family, color = content.copy(alpha = a), fontSize = 13.sp, fontWeight = FontWeight.SemiBold))
@@ -738,11 +763,18 @@ private fun ActionButton(icon: Int, label: String, primary: Boolean, enabled: Bo
 }
 
 @Composable
-private fun InfoCell(caption: String, value: String, valueColor: Color, modifier: Modifier) {
+private fun InfoIcon(icon: Int, width: androidx.compose.ui.unit.Dp) =
+    Image(painterResource(icon), null, Modifier.height(20.dp).width(width), colorFilter = ColorFilter.tint(Color.Black))
+
+@Composable
+private fun InfoCell(caption: String, value: String, valueColor: Color, modifier: Modifier, icons: (@Composable () -> Unit)? = null) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        BasicText(caption, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(fontFamily = MapsTypography.family, color = ChromeGlass.gray, fontSize = 12.sp, textAlign = TextAlign.Center))
+        BasicText(caption, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(fontFamily = MapsTypography.family, color = ChromeGlass.gray, fontSize = 13.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center))
         Spacer(Modifier.height(2.dp))
-        BasicText(value, style = TextStyle(fontFamily = MapsTypography.family, color = valueColor, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            icons?.invoke()
+            if (value.isNotEmpty()) BasicText(value, style = TextStyle(fontFamily = MapsTypography.family, color = valueColor, fontSize = 17.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center))
+        }
     }
 }
 
