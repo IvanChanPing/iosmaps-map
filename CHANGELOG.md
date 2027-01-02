@@ -32,8 +32,6 @@
 
 - Search works again after Apple's new website check, reusing the open map page's session and quietly renewing it in the background when needed.
 
-- Airports show round buttons for Terminals, Check-Ins, Gates, Bag Claims, Food, Drinks, Shops and Restrooms, each opening a list of places inside that airport with a terminal filter and map markers.
-
 ## 2026-12-01 17:44 UTC — Restore successful debug build configuration
 
 - Restore the workflow and three Gradle files exactly to commit `9089f25`, the previously successful debug configuration.
