@@ -99,7 +99,11 @@ data class AirportDetails(
     val buildingNames: Map<String, String> = emptyMap(),
     val levelNames: Map<String, String> = emptyMap(),
     val buildingMuids: Set<String> = emptySet(),
-)
+    val terminalId: String? = null,   // buildingId when this is the card of one terminal: its lists hold only that terminal
+) {
+    /** "JFK", or "JFK Terminal 5" on a terminal's card. */
+    val shortName: String? get() = listOfNotNull(code, terminalId?.let(buildingNames::get)).joinToString(" ").ifBlank { null }
+}
 
 /** A place shown in the sheet. Fields mirror the measured Apple card (title/category·locality/details). */
 data class Place(
