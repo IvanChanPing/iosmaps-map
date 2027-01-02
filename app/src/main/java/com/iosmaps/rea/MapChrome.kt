@@ -95,6 +95,9 @@ object MapChromeState {
     var onCompassTap: () -> Unit = {}
     var onPitchTap: () -> Unit = {}
     var onRecenterTap: () -> Unit = {}
+    /** "Browse JFK": back to the airport while a place opened from one of its lists is shown (AirportCategoryReturn). */
+    var browseVenue by mutableStateOf("")
+    var onBrowseVenue: () -> Unit = {}
 }
 
 /** Not REA-resolved yet; each value is a placeholder until traced. */
@@ -220,6 +223,14 @@ internal fun RecenterPill(modifier: Modifier) {
         ChromePill(ChromeStrings.recenter, Color(0xFF0088FF)) {
             DiagLog.post("recenter tap"); MapChromeState.showRecenter = false; MapChromeState.onRecenterTap()
         }
+    }
+}
+
+/** browseVenuePill: "Browse JFK" capsule above the card while a place opened from an airport list is shown. */
+@Composable
+internal fun BrowseVenuePill(modifier: Modifier) {
+    AnimatedVisibility(AirportCategoryReturn.isOpened(PlaceSearch.selectedId), modifier, enter = fadeIn(tween(ChromeProvisional.fadeMs)), exit = fadeOut(tween(ChromeProvisional.fadeMs))) {
+        ChromePill(MapChromeState.browseVenue, Color.Black) { DiagLog.post("browse venue tap"); MapChromeState.onBrowseVenue() }
     }
 }
 

@@ -61,7 +61,7 @@ object PlaceSearch {
     var status by mutableStateOf<String?>(null); private set
     var biasProvider: () -> Pair<Double, Double>? = { null }
     var userProvider: () -> Pair<Double, Double>? = { null }
-    var onResultsShown: (List<PlaceResult>) -> Unit = {}
+    var onResultsShown: (List<PlaceResult>, flyCamera: Boolean) -> Unit = { _, _ -> }
     var onPlaceSelected: (PlaceResult) -> Unit = {}
     var onDeselected: () -> Unit = {}
     var onCleared: () -> Unit = {}
@@ -115,7 +115,7 @@ object PlaceSearch {
                 if (g != generation) return@post
                 suggestions.clear(); results.clear(); results.addAll(list.orEmpty())
                 status = when { list == null -> "Search failed"; list.isEmpty() -> "No Results"; else -> null }
-                onResultsShown(results.toList())
+                onResultsShown(results.toList(), true)
             }
         }.start()
     }
@@ -177,7 +177,7 @@ object PlaceSearch {
         val place = withAddress(picked, synchronized(richCache) { richCache[picked.id] })
         generation++; lastSearchQuery = null
         suggestions.clear(); results.clear(); results.add(place); status = null
-        onResultsShown(listOf(place)); select(place)
+        onResultsShown(listOf(place), true); select(place)
     }
     fun applePlace(id: String): PlaceResult? {
         if (!id.startsWith("apple:")) return null
@@ -194,6 +194,30 @@ object PlaceSearch {
         LookAroundState.prefetch(place.lat, place.lon)
         onPlaceSelected(place)
     }
+
+    // categoryPins: the places of an open airport list are the markers on the map, like search results. The results from before come
+    // back when the list closes, unless one of its places was opened (then that place owns the results).
+    private var categorySaved: List<PlaceResult>? = null
+    private var categoryIds: List<String> = emptyList()
+    fun showCategoryPins(list: List<PlaceResult>) {
+        if (categorySaved == null) categorySaved = results.toList()
+        generation++ // a search reply still on its way must not replace them
+        // The airport stays in the results: its card only exists while the selected id is found there.
+        val keep = selectedPlace
+        val all = if (keep != null && list.none { it.id == keep.id }) listOf(keep) + list else list
+        categoryIds = all.map { it.id }
+        results.clear(); results.addAll(all)
+        onResultsShown(all, true)
+    }
+    fun clearCategoryPins() {
+        val previous = categorySaved ?: return
+        categorySaved = null
+        if (results.map { it.id } != categoryIds) return                                    // a row was opened
+        if (selectedId != null && selectedId != categoryIds.firstOrNull() && selectedId in categoryIds) return   // a marker was tapped
+        results.clear(); results.addAll(previous)
+        onResultsShown(previous, false)
+    }
+
     fun clear() {
         generation++; lastSearchQuery = null; MapChromeState.showSearchHere = false
         suggestions.clear(); results.clear(); selectedId = null; status = null; onCleared()

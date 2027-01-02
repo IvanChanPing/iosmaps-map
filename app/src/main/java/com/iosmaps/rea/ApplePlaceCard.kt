@@ -166,30 +166,12 @@ private fun Glyph(icon: Int, size: Float, tint: Color, modifier: Modifier = Modi
     Image(painterResource(icon), null, modifier.size(size.dp), colorFilter = ColorFilter.tint(tint))
 }
 
-private fun airportIcon(label: String): Int = when (label.lowercase()) {
-    "bag claims" -> R.drawable.ic_bag_fill
-    "food", "drinks" -> R.drawable.ic_fork_knife
-    "shops" -> R.drawable.ic_bag
-    "restrooms" -> R.drawable.ic_restroomsfamilyrestroom
-    else -> R.drawable.ic_building_2_fill
-}
-
-/** Original Airport Directory: title with code, category chips, Terminals / Airlines / Venue Information panels. */
+/** Original Airport Directory: title with code, Terminals / Airlines / Venue Information panels. */
 @Composable
 private fun AirportDirectory(d: AirportDetails) {
     var airlinesExpanded by remember(d) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         PlatterTitle(listOfNotNull("Airport Directory", d.code).joinToString(" · "))
-        if (d.browseCategories.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            d.browseCategories.forEach { c ->
-                Row(Modifier.clip(RoundedCornerShape(14.dp)).background(Color.White).clickable { PlaceSearch.search(c.query) }
-                    .padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Glyph(airportIcon(c.label), 18f, PlatterLink)
-                    Spacer(Modifier.width(8.dp))
-                    BasicText(c.label, style = platterBody(15f).copy(fontWeight = FontWeight.SemiBold))
-                }
-            }
-        }
         if (d.terminals.isNotEmpty()) Column {
             PlatterTitle("Terminals")
             Platter {

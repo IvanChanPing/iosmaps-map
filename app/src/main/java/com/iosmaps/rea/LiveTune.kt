@@ -44,4 +44,12 @@ object LiveTune {
     var reviewCardHeight = 158f       // dp
     var reviewTextSize = 15f          // sp
     var reviewStarSize = 12f          // sp
+
+    // Airport card icons (AirportCategoryGrid) and "<Category> at JFK" list (AirportCategorySheet), measured on the iOS simulator.
+    var airportGridCircleDp = 40f; var airportGridRowPitchDp = 71f; var airportGridSidePadDp = 15f
+    var airportGridLabelSize = 13f; var airportGridLabelGapDp = 6f
+    var airportSheetTitleSize = 22f; var airportSheetTopCornerDp = 38f; var airportSheetCornerDp = 54f; var airportSheetInsetDp = 8f
+    var airportRowPitchDp = 100f; var airportThumbDp = 64f; var airportRowNameSize = 17f; var airportRowSubSize = 15f
+    var airportIndexMinRows = 20      // longer lists get the A-Z index
+    var airportPlaceZoom = 18f        // map zoom for a place opened from an airport list
 }

@@ -468,6 +468,8 @@ internal object ApplePlaceClient {
             }
         }
         val terminals = mutableListOf<VenueTerminal>()
+        val buildingNames = linkedMapOf<String, String>()
+        val buildingMuids = linkedSetOf<String>()
         featureVenue?.optJSONArray("building")?.let { buildings ->
             for (index in 0 until buildings.length()) {
                 val building = buildings.optJSONObject(index) ?: continue
@@ -476,6 +478,8 @@ internal object ApplePlaceClient {
                 val levels = if (ids == null) emptyList() else (0 until ids.length())
                     .mapNotNull { levelNames[ids.optString(it)] }.distinct()
                 terminals += VenueTerminal(name, levels)
+                building.optString("buildingId").takeIf(String::isNotBlank)?.let { buildingNames[it] = name }
+                building.optString("muid").takeIf(String::isNotBlank)?.let { buildingMuids += it }
             }
         }
         val airlines = venue?.optJSONObject("itemList")?.optJSONArray("item")?.let { items ->
@@ -493,7 +497,9 @@ internal object ApplePlaceClient {
             val sub = item.optJSONArray("subCategory")?.let { array ->
                 (0 until array.length()).mapNotNull { array.optJSONObject(it)?.optString("displayString")?.takeIf(String::isNotBlank) }
             }.orEmpty()
-            AirportBrowseCategory(label, query, sub)
+            AirportBrowseCategory(label, query, sub,
+                subCategoryType = item.optString("subCategoryType").ifBlank { null },
+                metadata = item.optString("suggestionEntryMetadata").ifBlank { null })
         }
 
         val access = first("COMPONENT_TYPE_ROAD_ACCESS_INFO", "accessInfo")
@@ -515,7 +521,10 @@ internal object ApplePlaceClient {
             ?.takeIf { it.optString("entryType") == "ELEVATION" }
             ?.optDouble("number", Double.NaN)?.takeIf(Double::isFinite)
 
-        return AirportDetails(code, terminals, airlines, categories, bounds, accessPoints, elevation)
+        val venueId = featureVenue?.optJSONObject("venueContainer")?.optString("venueId")?.ifBlank { null }
+            ?: venue?.optJSONArray("venueFeatureId")?.optJSONObject(0)?.optString("venueId")?.ifBlank { null }
+        return AirportDetails(code, terminals, airlines, categories, bounds, accessPoints, elevation,
+            venueId = venueId, buildingNames = buildingNames, levelNames = levelNames, buildingMuids = buildingMuids)
             .takeIf { code != null || terminals.isNotEmpty() || categories.isNotEmpty() || accessPoints.isNotEmpty() }
     }
 

@@ -328,6 +328,14 @@ fun MainScreen(
             (headerPx / density.density + (if (DevFlags.screenshotLayout) 0f else bottomSafeOffset.value)).coerceIn(0f, large)
         } ?: preferredMedium
         val medium = preferredMedium.coerceIn(small, large)
+        // Where the place card's top sits at Medium, so an airport list opens at the same height (AirportCategorySheet).
+        val floating = if (DevFlags.screenshotLayout && DevFlags.placeInSheet)
+            (ExtrasProvisional.floatingInset.value + bottomSafeOffset.value) * (1f - if (large > small) (medium - small) / (large - small) else 0f) else 0f
+        val geometryRoot = androidx.compose.ui.platform.LocalView.current.rootView
+        Box(Modifier.fillMaxSize().onGloballyPositioned { c ->
+            val at = IntArray(2); geometryRoot.getLocationOnScreen(at)
+            AirportSheetAnchor.mediumTopScreenPx = at[1] + c.boundsInWindow().bottom - (medium + floating) * density.density
+        })
         val anchors = DraggableAnchors {
             HomeCardDetent.Small at -small * density.density
             HomeCardDetent.Medium at -medium * density.density
@@ -441,6 +449,10 @@ fun MainScreen(
                 settle(if (DevFlags.placeInSheet) HomeCardDetent.Medium else restDetent)
             }
         }
+        // The hidden card under an airport list must not be taller than the list: it would catch taps meant for the map.
+        LaunchedEffect(AirportCategoryReturn.sheetOpen) {
+            if (AirportCategoryReturn.sheetOpen && cardState.targetValue == HomeCardDetent.Large) settle(HomeCardDetent.Medium)
+        }
 
         LaunchedEffect(cardState.targetValue) {
             if (cardState.targetValue != HomeCardDetent.Large) {
@@ -453,6 +465,7 @@ fun MainScreen(
         // Visual/Verification: selection closes first, results collapse next; callback/state paths source-reviewed.
         BackHandler(enabled = modePickerOpen || searching || PlaceSearch.selectedId != null || cardState.targetValue != restDetent) {
             if (modePickerOpen) modePickerOpen = false
+            else if (AirportCategoryReturn.tryReturn(PlaceSearch.selectedId)) Unit // opened from an airport list: back to that list
             else if (DevFlags.placeInSheet && PlaceSearch.selectedId != null) PlaceSearch.deselect() // back to results (previous build)
             else collapse()
         }
@@ -523,6 +536,7 @@ fun MainScreen(
             verticalArrangement = Arrangement.spacedBy(ChromeProvisional.stackGap),
         ) {
             // Search Here / Recenter pills removed (user 2026-11-30).
+            BrowseVenuePill(Modifier) // "Browse JFK" while a place from an airport list is shown
         }
         // mapScaleBar — top centre, shown while zooming (MKScaleView in MapScaleChromeOverlay, topConstraint).
         MapScaleBar(
@@ -632,7 +646,7 @@ fun MainScreen(
             lastPlace?.let { p ->
                 PlaceCard(
                     place = p,
-                    onClose = { DiagLog.post("place close"); collapse() },
+                    onClose = { if (!AirportCategoryReturn.tryReturn(p.id)) { DiagLog.post("place close"); collapse() } },
                     entryReady = homeEnabled && shownPlace != null && placeVisibility.isIdle && placeVisibility.currentState && placeVisibility.targetState,
                     // [C8a/B08] Total card budgets exclude the actual outer bottom insets once;
                     // PlaceCard subtracts its measured header and constrains the remaining body to zero or more.
@@ -642,10 +656,14 @@ fun MainScreen(
                         .fillMaxWidth()
                         .padding(horizontal = ExtrasProvisional.floatingInset)
                         .padding(bottom = ExtrasProvisional.floatingInset + bottomSafeOffset)
+                        .graphicsLayer { alpha = if (AirportCategoryReturn.sheetOpen) 0f else 1f }
                         .onSizeChanged { placeCardPx = it.height },
                 )
             }
         }
+
+        // airportCategorySheet: "<Category> at JFK" list above the place card; taps outside it reach the map.
+        AirportSheetHost.request?.let { (d, c) -> androidx.compose.runtime.key(d, c.label) { AirportCategorySheet(d, c) { AirportSheetHost.request = null } } }
 
         AnimatedVisibility(
             visible = modePickerOpen,
@@ -791,7 +809,7 @@ private fun HomeCardFrame(
         showContent = headerMeasured && visibleHeight > small,
         onQueryChange = onQueryChange, onSearchFocused = onSearchFocused,
         modifier = Modifier.fillMaxWidth()
-            .graphicsLayer { alpha = if (headerMeasured) 1f else 0f }
+            .graphicsLayer { alpha = if (headerMeasured && !AirportCategoryReturn.sheetOpen) 1f else 0f }
             .padding(horizontal = Provisional.cardSideInset)
             .padding(start = floatInset, end = floatInset, bottom = floatInset + navLift)
             .consumeWindowInsets(PaddingValues(bottom = floatInset + navLift))
@@ -854,7 +872,7 @@ private fun HomeCard(
                 Spacer(Modifier.height(headroom))
                 Box(Modifier.onSizeChanged { onHeaderMeasured(it.height) }) {
                     // X stays while there is text/results, so a picked result can be cleared after the keyboard closes.
-                    if (place != null) PlaceHeader(place, onClose = { if (enabled) PlaceSearch.deselect() }) // share · name/category · X
+                    if (place != null) PlaceHeader(place, onClose = { if (enabled && !AirportCategoryReturn.tryReturn(place.id)) PlaceSearch.deselect() }) // share · name/category · X
                     else SearchHeader(query, searching || query.isNotEmpty(), onQueryChange, onSearchFocused, onClose, enabled)
                 }
             }

@@ -708,6 +708,7 @@ internal fun PlaceBody(place: PlaceResult, userLocation: Pair<Double, Double>?) 
             if (userLocation != null) InfoCell(ChromeText.distance, formatDistance(userLocation, place), Color.Black, Modifier)
         }
         Spacer(Modifier.height(20.dp))
+        d?.source?.airportDetails?.let { AirportCategoryGrid(it) } // above the photos, as on iPhone
         val gallery = d?.source?.let(PlacePhotoGallery::photos).orEmpty()
         androidx.compose.foundation.lazy.LazyRow(
             Modifier.fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),

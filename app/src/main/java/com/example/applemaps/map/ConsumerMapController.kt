@@ -192,11 +192,11 @@ class ConsumerMapController(private val context: Context) : LocationListener {
     }
 
     /** Purpose/Visual: blue MapKit result markers for the existing native result rows.
-     * Invocation: MainActivity search callback. Contract: preserve host IDs; limit to its 20-result contract.
+     * Invocation: MainActivity search callback. Contract: preserve host IDs; at most 101 markers (an airport list: 100 places and the airport).
      * Verification: source payload and parser checks; marker clicks remain device-unverified. */
     fun setBrowsePlaces(places: List<PlaceResult>) {
         desiredBrowsePlaces = JSONArray().apply {
-            places.take(20).forEach { result ->
+            places.take(101).forEach { result ->
                 val place = result
                 if (place.lat in -85.05112878..85.05112878 && place.lon in -180.0..180.0) {
                     put(JSONObject()
@@ -1011,7 +1011,7 @@ private val CONSUMER_NAV_SCRIPT = """
   }
   function clearBrowsePlaces(){if(!state.map){state.browseAnnotations=[];return}state.browseAnnotations.forEach(a=>{if(state.map.selectedAnnotation===a)state.map.selectedAnnotation=null;state.map.removeAnnotation(a);if(state.pin===a)state.pin=null});state.browseAnnotations=[]}
   // A selected POI detail response is not a new search; keep its annotation alive through the card update.
-  function setBrowsePlaces(items){if(Array.isArray(items)&&items.length===1&&samePlace(state.map?.selectedAnnotation,items[0]))return;clearBrowsePlaces();state.browseFavouriteIds=Array.isArray(items)?items.map(p=>text(p.id)):[];if(!state.map||!Array.isArray(items)||typeof mapkit.MarkerAnnotation!=='function')return;items.filter(p=>!state.favouriteAnnotations.has(text(p.id))).slice(0,20).forEach(p=>{if(!Number.isFinite(p.latitude)||!Number.isFinite(p.longitude))return;const a=new mapkit.MarkerAnnotation(new mapkit.Coordinate(p.latitude,p.longitude),{title:text(p.title),subtitle:text(p.category),color:'#007aff',glyphText:'•'});a.__consumerId=text(p.id);a.__consumerCategory=text(p.category);state.browseAnnotations.push(a);state.map.addAnnotation(a)})}
+  function setBrowsePlaces(items){if(Array.isArray(items)&&items.length===1&&samePlace(state.map?.selectedAnnotation,items[0]))return;clearBrowsePlaces();state.browseFavouriteIds=Array.isArray(items)?items.map(p=>text(p.id)):[];if(!state.map||!Array.isArray(items)||typeof mapkit.MarkerAnnotation!=='function')return;items.filter(p=>!state.favouriteAnnotations.has(text(p.id))).slice(0,101).forEach(p=>{if(!Number.isFinite(p.latitude)||!Number.isFinite(p.longitude))return;const a=new mapkit.MarkerAnnotation(new mapkit.Coordinate(p.latitude,p.longitude),{title:text(p.title),subtitle:text(p.category),color:'#007aff',glyphText:'•'});a.__consumerId=text(p.id);a.__consumerCategory=text(p.category);state.browseAnnotations.push(a);state.map.addAnnotation(a)})}
   // Favourites own their annotations independently; removing search or a selected pin cannot delete a star.
   function setFavouritePlaces(items){
     if(!state.map||!Array.isArray(items))return;
