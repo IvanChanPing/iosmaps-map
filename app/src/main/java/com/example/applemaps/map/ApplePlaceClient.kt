@@ -458,8 +458,12 @@ internal object ApplePlaceClient {
 
         val venue = first("COMPONENT_TYPE_VENUE_INFO", "venueInfo")
         val featureVenue = venue?.optJSONObject("featureValue")?.optJSONObject("featureVenue")
+        // A terminal's own card: its airport, its one building and that building's floors
+        val featureBuilding = venue?.optJSONObject("featureValue")?.optJSONObject("featureBuilding")
+        val terminal = featureBuilding?.optJSONObject("building")
+        val container = (featureVenue ?: featureBuilding)?.optJSONObject("venueContainer")
         val levelNames = linkedMapOf<String, String>()
-        featureVenue?.optJSONArray("level")?.let { levels ->
+        (featureVenue ?: featureBuilding)?.optJSONArray("level")?.let { levels ->
             for (index in 0 until levels.length()) {
                 val level = levels.optJSONObject(index) ?: continue
                 val id = level.optString("levelId")
@@ -485,7 +489,15 @@ internal object ApplePlaceClient {
         val airlines = venue?.optJSONObject("itemList")?.optJSONArray("item")?.let { items ->
             (0 until items.length()).mapNotNull { items.optString(it).takeIf(String::isNotBlank) }
         }.orEmpty()
-        val code = featureVenue?.optJSONObject("venueContainer")?.optJSONObject("label")
+        val terminalId = terminal?.optString("buildingId")?.ifBlank { null }
+        val terminalName = firstString(terminal?.optJSONObject("label")?.opt("name"))
+        if (terminalId != null && terminalName != null) buildingNames[terminalId] = terminalName
+        // Apple sends no bounds for some terminals: about 1 km around it is enough, its places are picked by terminalId
+        val middle = first("COMPONENT_TYPE_PLACE_INFO", "placeInfo")?.optJSONObject("center")
+        val searchBounds = bounds ?: middle?.takeIf { terminalId != null }?.let {
+            PlaceBounds(it.optDouble("lat") - 0.01, it.optDouble("lng") - 0.015, it.optDouble("lat") + 0.01, it.optDouble("lng") + 0.015)
+        }?.takeIf { b -> b.southLat.isFinite() && b.westLon.isFinite() }
+        val code = container?.optJSONObject("label")
             ?.optString("nameShort")?.ifBlank { null }
 
         val browse = first("COMPONENT_TYPE_BROWSE_CATEGORIES", "browseCategories")
@@ -521,10 +533,11 @@ internal object ApplePlaceClient {
             ?.takeIf { it.optString("entryType") == "ELEVATION" }
             ?.optDouble("number", Double.NaN)?.takeIf(Double::isFinite)
 
-        val venueId = featureVenue?.optJSONObject("venueContainer")?.optString("venueId")?.ifBlank { null }
+        val venueId = container?.optString("venueId")?.ifBlank { null }
             ?: venue?.optJSONArray("venueFeatureId")?.optJSONObject(0)?.optString("venueId")?.ifBlank { null }
-        return AirportDetails(code, terminals, airlines, categories, bounds, accessPoints, elevation,
-            venueId = venueId, buildingNames = buildingNames, levelNames = levelNames, buildingMuids = buildingMuids)
+        return AirportDetails(code, terminals, airlines, categories, searchBounds, accessPoints, elevation,
+            venueId = venueId, buildingNames = buildingNames, levelNames = levelNames, buildingMuids = buildingMuids,
+            terminalId = terminalId)
             .takeIf { code != null || terminals.isNotEmpty() || categories.isNotEmpty() || accessPoints.isNotEmpty() }
     }
 

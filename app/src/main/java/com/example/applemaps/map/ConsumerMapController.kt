@@ -999,7 +999,7 @@ private val CONSUMER_NAV_SCRIPT = """
       const current=state.map.selectedAnnotation;
       const existing=(samePlace(current,p)||(!state.pinOwned&&current===state.pin&&sameCoordinate(current,p)))?current:
         [...state.favouriteAnnotations.values(),...state.browseAnnotations].find(a=>samePlace(a,p));
-      if(existing){if(state.pinOwned&&state.pin!==existing)releasePin();state.pin=existing;state.pinOwned=existing===state.appPin;state.pinData=p;if(state.map.selectedAnnotation!==existing)state.map.selectedAnnotation=existing;return}
+      if(existing){if(existing.__consumerQuiet){existing.titleVisibility=existing.subtitleVisibility=mapkit.FeatureVisibility.Adaptive;existing.__consumerQuiet=false}if(state.pinOwned&&state.pin!==existing)releasePin();state.pin=existing;state.pinOwned=existing===state.appPin;state.pinData=p;if(state.map.selectedAnnotation!==existing)state.map.selectedAnnotation=existing;return}
     }
     const applesPin=!p.isPlace&&!state.pinOwned&&sameCoordinate(state.pin,p);   // the page's own dropped pin: keep it
     if(!applesPin&&(!samePlace(state.pin,p)||!sameCoordinate(state.pin,p))){
@@ -1015,7 +1015,8 @@ private val CONSUMER_NAV_SCRIPT = """
   // A selected POI detail response is not a new search; keep its annotation alive through the card update.
   // data.isEnrouteNotice: Apple's page redraws the map with only its own annotations whenever its card changes (updateAnnotations in
   // common.js 1.8.297) and keeps others only with this mark; without it an airport list's markers vanished after a second.
-  function setBrowsePlaces(items){if(Array.isArray(items)&&items.length===1&&samePlace(state.map?.selectedAnnotation,items[0]))return;clearBrowsePlaces();state.browseFavouriteIds=Array.isArray(items)?items.map(p=>text(p.id)):[];if(!state.map||!Array.isArray(items)||typeof mapkit.MarkerAnnotation!=='function')return;items.filter(p=>!state.favouriteAnnotations.has(text(p.id))).slice(0,101).forEach(p=>{if(!Number.isFinite(p.latitude)||!Number.isFinite(p.longitude))return;const a=new mapkit.MarkerAnnotation(new mapkit.Coordinate(p.latitude,p.longitude),{title:text(p.title),subtitle:text(p.category),color:'#007aff',glyphText:'•',data:{isEnrouteNotice:true}});a.__consumerId=text(p.id);a.__consumerCategory=text(p.category);state.browseAnnotations.push(a);state.map.addAnnotation(a)})}
+  // More than 20 places: names would lie on top of each other, so only the selected marker shows its name (setPin).
+  function setBrowsePlaces(items){if(Array.isArray(items)&&items.length===1&&samePlace(state.map?.selectedAnnotation,items[0]))return;clearBrowsePlaces();state.browseFavouriteIds=Array.isArray(items)?items.map(p=>text(p.id)):[];if(!state.map||!Array.isArray(items)||typeof mapkit.MarkerAnnotation!=='function')return;items.filter(p=>!state.favouriteAnnotations.has(text(p.id))).slice(0,101).forEach(p=>{if(!Number.isFinite(p.latitude)||!Number.isFinite(p.longitude))return;const a=new mapkit.MarkerAnnotation(new mapkit.Coordinate(p.latitude,p.longitude),{title:text(p.title),subtitle:text(p.category),color:'#007aff',glyphText:'•',data:{isEnrouteNotice:true}});if(items.length>21){a.titleVisibility=a.subtitleVisibility=mapkit.FeatureVisibility.Hidden;a.__consumerQuiet=true}a.__consumerId=text(p.id);a.__consumerCategory=text(p.category);state.browseAnnotations.push(a);state.map.addAnnotation(a)})}
   // Favourites own their annotations independently; removing search or a selected pin cannot delete a star.
   function setFavouritePlaces(items){
     if(!state.map||!Array.isArray(items))return;

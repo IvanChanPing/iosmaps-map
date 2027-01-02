@@ -95,9 +95,6 @@ object MapChromeState {
     var onCompassTap: () -> Unit = {}
     var onPitchTap: () -> Unit = {}
     var onRecenterTap: () -> Unit = {}
-    /** "Browse JFK": back to the airport while a place opened from one of its lists is shown (AirportCategoryReturn). */
-    var browseVenue by mutableStateOf("")
-    var onBrowseVenue: () -> Unit = {}
 }
 
 /** Not REA-resolved yet; each value is a placeholder until traced. */
@@ -229,8 +226,11 @@ internal fun RecenterPill(modifier: Modifier) {
 /** browseVenuePill: "Browse JFK" capsule above the card while a place opened from an airport list is shown. */
 @Composable
 internal fun BrowseVenuePill(modifier: Modifier) {
-    AnimatedVisibility(AirportCategoryReturn.isOpened(PlaceSearch.selectedId), modifier, enter = fadeIn(tween(ChromeProvisional.fadeMs)), exit = fadeOut(tween(ChromeProvisional.fadeMs))) {
-        ChromePill(MapChromeState.browseVenue, Color.Black) { DiagLog.post("browse venue tap"); MapChromeState.onBrowseVenue() }
+    val label = AirportCategoryReturn.browseLabel(PlaceSearch.selectedId)
+    var shown by remember { mutableStateOf("") }   // keeps its text while it fades out
+    if (label != null) shown = label
+    AnimatedVisibility(label != null, modifier, enter = fadeIn(tween(ChromeProvisional.fadeMs)), exit = fadeOut(tween(ChromeProvisional.fadeMs))) {
+        ChromePill(shown, Color.Black) { DiagLog.post("browse venue tap"); AirportCategoryReturn.browse() }
     }
 }
 
