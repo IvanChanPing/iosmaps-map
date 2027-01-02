@@ -81,7 +81,9 @@ data class PlaceBounds(
 )
 
 data class VenueTerminal(val name: String, val levels: List<String>)
-data class AirportBrowseCategory(val label: String, val query: String, val subcategories: List<String> = emptyList())
+data class AirportBrowseCategory(val label: String, val query: String, val subcategories: List<String> = emptyList(),
+    val subCategoryType: String? = null,   // BROWSE_SUBCATEGORY_TYPE_BUILDINGS = the list gets a terminal filter
+    val metadata: String? = null)          // base64 suggestionEntryMetadata, names the category at any airport
 data class PlaceAccessPoint(val lat: Double, val lon: Double, val walking: Boolean, val driving: Boolean)
 data class AirportDetails(
     val code: String? = null,
@@ -91,7 +93,17 @@ data class AirportDetails(
     val bounds: PlaceBounds? = null,
     val accessPoints: List<PlaceAccessPoint> = emptyList(),
     val elevationMeters: Double? = null,
-)
+    // VENUE_INFO ids (unsigned 64 bit, decimal): the airport, buildingId -> terminal name, levelId -> floor name, and the place
+    // ids of the terminals themselves. Used by the airport category lists (AirportVenueSearch).
+    val venueId: String? = null,
+    val buildingNames: Map<String, String> = emptyMap(),
+    val levelNames: Map<String, String> = emptyMap(),
+    val buildingMuids: Set<String> = emptySet(),
+    val terminalId: String? = null,   // buildingId when this is the card of one terminal: its lists hold only that terminal
+) {
+    /** "JFK", or "JFK Terminal 5" on a terminal's card. */
+    val shortName: String? get() = listOfNotNull(code, terminalId?.let(buildingNames::get)).joinToString(" ").ifBlank { null }
+}
 
 /** A place shown in the sheet. Fields mirror the measured Apple card (title/category·locality/details). */
 data class Place(

@@ -158,9 +158,10 @@ class MainActivity : ComponentActivity() {
         }
         MapChromeState.onRecenterTap = ::onLocationTap
         PlaceSearch.biasProvider = { map.center().let { it.latitude to it.longitude } }
-        PlaceSearch.onResultsShown = { places ->
+        PlaceSearch.onResultsShown = { places, flyCamera ->
             map.setBrowsePlaces(places.filterNot { PlaceSearch.isDropped(it.id) }) // a dropped pin already has its marker
-            if (places.size == 1) map.centerOn(MapCoordinate(places[0].lat, places[0].lon), zoom = 16.0)
+            if (!flyCamera || places.singleOrNull()?.let { isAirportRowId(it.id) } == true) Unit // a list row: onPlaceSelected moves the map
+            else if (places.size == 1) map.centerOn(MapCoordinate(places[0].lat, places[0].lon), zoom = 16.0)
             else if (places.isNotEmpty()) map.fitItems()
         }
         PlaceSearch.onCleared = { map.clearBrowsePlaces(); map.setPin(null, false, Color.Red, null, "") }
@@ -170,7 +171,8 @@ class MainActivity : ComponentActivity() {
         PlaceSearch.onDeselected = { map.setPin(null, false, Color.Red, null, "") }
         PlaceSearch.onPlaceSelected = { place ->
             val coordinate = MapCoordinate(place.lat, place.lon)
-            map.centerOn(coordinate, zoom = 16.0)
+            if (isAirportRowId(place.id)) map.centerOn(coordinate, zoom = LiveTune.airportPlaceZoom.toDouble(), exact = true)
+            else map.centerOn(coordinate, zoom = 16.0)
             // Purpose/Invocation: card selection retains the map's category marker by place identity.
             // Contract: only an explicit coordinate-only Marked Location uses the red dropped pin (Apple's own, kept selected = large).
             // Visual: no red intermediate marker for a business. Verification: source checks; UI pending.
@@ -398,7 +400,7 @@ class MainActivity : ComponentActivity() {
         weatherDisposed = true; weatherGeneration++
         if (PlaceSearch.userProvider === cachedUserProvider) {
             PlaceSearch.userProvider = { null }; PlaceSearch.biasProvider = { null }
-            PlaceSearch.onResultsShown = {}; PlaceSearch.onPlaceSelected = {}; PlaceSearch.onDeselected = {}; PlaceSearch.onCleared = {}
+            PlaceSearch.onResultsShown = { _, _ -> }; PlaceSearch.onPlaceSelected = {}; PlaceSearch.onDeselected = {}; PlaceSearch.onCleared = {}
             Directions.onRoutesChanged = {}
             MapChromeState.onCompassTap = {}; MapChromeState.onPitchTap = {}; MapChromeState.onRecenterTap = {}
         }

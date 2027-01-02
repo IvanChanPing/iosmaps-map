@@ -192,11 +192,11 @@ class ConsumerMapController(private val context: Context) : LocationListener {
     }
 
     /** Purpose/Visual: blue MapKit result markers for the existing native result rows.
-     * Invocation: MainActivity search callback. Contract: preserve host IDs; limit to its 20-result contract.
+     * Invocation: MainActivity search callback. Contract: preserve host IDs; at most 101 markers (an airport list: 100 places and the airport).
      * Verification: source payload and parser checks; marker clicks remain device-unverified. */
     fun setBrowsePlaces(places: List<PlaceResult>) {
         desiredBrowsePlaces = JSONArray().apply {
-            places.take(20).forEach { result ->
+            places.take(101).forEach { result ->
                 val place = result
                 if (place.lat in -85.05112878..85.05112878 && place.lon in -180.0..180.0) {
                     put(JSONObject()
@@ -402,6 +402,7 @@ class ConsumerMapController(private val context: Context) : LocationListener {
         rotation: Double? = null,
         bottomPaddingPx: Int = 0,
         animated: Boolean = true,
+        exact: Boolean = false, // reach [zoom] for certain: centre and zoom as one move (needs zoom)
     ) {
         val payload = JSONObject()
             .put("latitude", coordinate.latitude)
@@ -410,6 +411,7 @@ class ConsumerMapController(private val context: Context) : LocationListener {
             .put("rotation", rotation)
             .put("bottomPadding", bottomPaddingPx.coerceAtLeast(0))
             .put("animated", animated)
+            .put("exact", exact && zoom != null)
         desiredCamera = payload
         call("setCamera", payload.toString())
         DiagLog.log("CONSUMERMAP", "event=camera", "zoom=${zoom ?: -1.0}", "rotation=${rotation ?: -1.0}")
@@ -997,7 +999,7 @@ private val CONSUMER_NAV_SCRIPT = """
       const current=state.map.selectedAnnotation;
       const existing=(samePlace(current,p)||(!state.pinOwned&&current===state.pin&&sameCoordinate(current,p)))?current:
         [...state.favouriteAnnotations.values(),...state.browseAnnotations].find(a=>samePlace(a,p));
-      if(existing){if(state.pinOwned&&state.pin!==existing)releasePin();state.pin=existing;state.pinOwned=existing===state.appPin;state.pinData=p;if(state.map.selectedAnnotation!==existing)state.map.selectedAnnotation=existing;return}
+      if(existing){if(existing.__consumerQuiet){existing.titleVisibility=existing.subtitleVisibility=mapkit.FeatureVisibility.Adaptive;existing.__consumerQuiet=false}if(state.pinOwned&&state.pin!==existing)releasePin();state.pin=existing;state.pinOwned=existing===state.appPin;state.pinData=p;if(state.map.selectedAnnotation!==existing)state.map.selectedAnnotation=existing;return}
     }
     const applesPin=!p.isPlace&&!state.pinOwned&&sameCoordinate(state.pin,p);   // the page's own dropped pin: keep it
     if(!applesPin&&(!samePlace(state.pin,p)||!sameCoordinate(state.pin,p))){
@@ -1011,7 +1013,10 @@ private val CONSUMER_NAV_SCRIPT = """
   }
   function clearBrowsePlaces(){if(!state.map){state.browseAnnotations=[];return}state.browseAnnotations.forEach(a=>{if(state.map.selectedAnnotation===a)state.map.selectedAnnotation=null;state.map.removeAnnotation(a);if(state.pin===a)state.pin=null});state.browseAnnotations=[]}
   // A selected POI detail response is not a new search; keep its annotation alive through the card update.
-  function setBrowsePlaces(items){if(Array.isArray(items)&&items.length===1&&samePlace(state.map?.selectedAnnotation,items[0]))return;clearBrowsePlaces();state.browseFavouriteIds=Array.isArray(items)?items.map(p=>text(p.id)):[];if(!state.map||!Array.isArray(items)||typeof mapkit.MarkerAnnotation!=='function')return;items.filter(p=>!state.favouriteAnnotations.has(text(p.id))).slice(0,20).forEach(p=>{if(!Number.isFinite(p.latitude)||!Number.isFinite(p.longitude))return;const a=new mapkit.MarkerAnnotation(new mapkit.Coordinate(p.latitude,p.longitude),{title:text(p.title),subtitle:text(p.category),color:'#007aff',glyphText:'•'});a.__consumerId=text(p.id);a.__consumerCategory=text(p.category);state.browseAnnotations.push(a);state.map.addAnnotation(a)})}
+  // data.isEnrouteNotice: Apple's page redraws the map with only its own annotations whenever its card changes (updateAnnotations in
+  // common.js 1.8.297) and keeps others only with this mark; without it an airport list's markers vanished after a second.
+  // More than 20 places: names would lie on top of each other, so only the selected marker shows its name (setPin).
+  function setBrowsePlaces(items){if(Array.isArray(items)&&items.length===1&&samePlace(state.map?.selectedAnnotation,items[0]))return;clearBrowsePlaces();state.browseFavouriteIds=Array.isArray(items)?items.map(p=>text(p.id)):[];if(!state.map||!Array.isArray(items)||typeof mapkit.MarkerAnnotation!=='function')return;items.filter(p=>!state.favouriteAnnotations.has(text(p.id))).slice(0,101).forEach(p=>{if(!Number.isFinite(p.latitude)||!Number.isFinite(p.longitude))return;const a=new mapkit.MarkerAnnotation(new mapkit.Coordinate(p.latitude,p.longitude),{title:text(p.title),subtitle:text(p.category),color:'#007aff',glyphText:'•',data:{isEnrouteNotice:true}});if(items.length>21){a.titleVisibility=a.subtitleVisibility=mapkit.FeatureVisibility.Hidden;a.__consumerQuiet=true}a.__consumerId=text(p.id);a.__consumerCategory=text(p.category);state.browseAnnotations.push(a);state.map.addAnnotation(a)})}
   // Favourites own their annotations independently; removing search or a selected pin cannot delete a star.
   function setFavouritePlaces(items){
     if(!state.map||!Array.isArray(items))return;
@@ -1210,8 +1215,11 @@ private val CONSUMER_NAV_SCRIPT = """
   // Explicit setCamera/fitItems consume this value; sheet movement itself has no camera side effects.
   function setBottomPadding(p){state.bottomPadding=Math.max(0,Number(p)||0)}
   // Frame search favourites too, without including unrelated saved locations in the camera fit.
-  function fitItems(){if(!state.map)return;const items=state.routeOverlays.length?state.routeOverlays:state.browseAnnotations.concat((state.browseFavouriteIds||[]).map(id=>state.favouriteAnnotations.get(id)).filter(Boolean));if(items.length)state.map.showItems(items,{animate:true,padding:new mapkit.Padding(100,24,(state.bottomPadding||0)+32,24)})}
-  function setCamera(p){if(!state.map||!p)return;setBottomPadding(Number(p.bottomPadding)||state.bottomPadding||0);state.map.setPadding(new mapkit.Padding(0,0,state.bottomPadding,0),false);state.map.setCenterAnimated(new mapkit.Coordinate(p.latitude,p.longitude),!!p.animated);if(Number.isFinite(p.distance))state.map.setCameraDistanceAnimated(p.distance,!!p.animated);if(Number.isFinite(p.rotation))state.map.setRotationAnimated(p.rotation,!!p.animated)}
+  // The map's own padding (setCamera) already keeps the card's room free; only what it lacks is added here.
+  function fitItems(){if(!state.map)return;const items=state.routeOverlays.length?state.routeOverlays:state.browseAnnotations.concat((state.browseFavouriteIds||[]).map(id=>state.favouriteAnnotations.get(id)).filter(Boolean));if(items.length)state.map.showItems(items,{animate:true,padding:new mapkit.Padding(100,24,Math.max(0,(state.bottomPadding||0)-(state.map.padding?.bottom||0))+32,24)})}
+  // Centre and zoom in one animation: setCameraDistanceAnimated right after setCenterAnimated is dropped (measured 1794 m instead of 116 m).
+  function showRegion(p){const cos=Math.max(0.2,Math.cos(p.latitude*Math.PI/180)),lon=360*innerWidth/256*p.distance/(40000000*cos);state.map.setRegionAnimated(new mapkit.CoordinateRegion(new mapkit.Coordinate(p.latitude,p.longitude),new mapkit.CoordinateSpan(lon*cos*0.1,lon)),!!p.animated)}
+  function setCamera(p){if(!state.map||!p)return;setBottomPadding(Number(p.bottomPadding)||state.bottomPadding||0);state.map.setPadding(new mapkit.Padding(0,0,state.bottomPadding,0),false);if(p.exact){showRegion(p);return}state.map.setCenterAnimated(new mapkit.Coordinate(p.latitude,p.longitude),!!p.animated);if(Number.isFinite(p.distance))state.map.setCameraDistanceAnimated(p.distance,!!p.animated);if(Number.isFinite(p.rotation))state.map.setRotationAnimated(p.rotation,!!p.animated)}
   function reportReady(){if(state.map)bridge()?.onReady()}
   // Purpose/Invocation: allow closer pinch zoom whenever the consumer map attaches, including reloads.
   // Contract: use MapKit's supported zero minimum; retain its renderer clamp and default maximum distance.

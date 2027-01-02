@@ -223,6 +223,17 @@ internal fun RecenterPill(modifier: Modifier) {
     }
 }
 
+/** browseVenuePill: "Browse JFK" capsule above the card while a place opened from an airport list is shown. */
+@Composable
+internal fun BrowseVenuePill(modifier: Modifier) {
+    val label = AirportCategoryReturn.browseLabel(PlaceSearch.selectedId)
+    var shown by remember { mutableStateOf("") }   // keeps its text while it fades out
+    if (label != null) shown = label
+    AnimatedVisibility(label != null, modifier, enter = fadeIn(tween(ChromeProvisional.fadeMs)), exit = fadeOut(tween(ChromeProvisional.fadeMs))) {
+        ChromePill(shown, Color.Black) { DiagLog.post("browse venue tap"); AirportCategoryReturn.browse() }
+    }
+}
+
 /** searchHerePill — "Search here" capsule centred above the card; shown when the map moved away from shown results. */
 @Composable
 internal fun SearchHerePill(modifier: Modifier) {

@@ -1,5 +1,7 @@
 # Changelog
 
+- 2027-01-02 04:57 Airports now have the round buttons from iPhone: Terminals, Check-Ins, Gates, Bag Claims, Food, Drinks, Shops and Restrooms. Each opens a list of what is inside that airport, with ratings, photos and a filter per terminal, and shows the places on the map. Closing a place brings you back to the list. Airports where Apple gives no such data stay as they were.
+
 - 2026-12-28 16:11 Tunnel beacons, part two of the test. The app now asks for all its permissions together, once, the first time you open it: location, nearby devices (for these beacons) and notifications (for the next turn). While the switch is off, it checks in the background, only on a drive through one of these tunnels, whether the beacons work, and then sends us just the word "yes" or "no". No location and nothing about you or your phone.
 
 - 2026-12-28 16:00 New test, off by default: "Tunnel beacons". In the road tunnels of New York the app can listen to the Bluetooth beacons on the tunnel walls, so your position keeps up where there is no GPS. To try it, tap the round profile button and switch it on. Without it your position in a tunnel is estimated as before.
