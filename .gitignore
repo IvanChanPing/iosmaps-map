@@ -1,0 +1,20 @@
+build/
+.gradle/
+local.properties
+app/build/
+logs/
+backups/*.tgz
+vela-core/libs/*.jar
+vela-app-runtime/libs/*.aar
+vendor/Vela/core/libs/*.jar
+**/build/
+**/.gradle/
+**/.kotlin/
+*.apk
+*.aab
+*.keystore
+*.jks
+# Large generated vendor assets are fetched by the README build recipe.
+vendor/Vela/app/src/main/assets/flock_cameras.bin
+vendor/Vela/docs/screenshots/01-map.png
+vendor/Vela/docs/screenshots/08-map-light.png

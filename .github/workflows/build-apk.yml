@@ -1,0 +1,164 @@
+# Purpose: compile the checked-out Android source on GitHub and retain an installable APK.
+# Invocation: every push to main, plus Actions > Build APK > Run workflow.
+# Contract: pinned runtimes, existing signing identity, non-debuggable release with bundled Baseline Profiles.
+# Validation: YAML/shell/source checks locally; a real Actions run is required for CI acceptance.
+name: Build APK
+
+on:
+  push:
+    branches:
+      - 'live/**'
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish the APK as a GitHub release
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Set up Java 21
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d # v4
+
+      - name: Install Android SDK packages
+        run: |
+          # Purpose: app compile37 satisfies OkHttp metadata; Vela modules retain platform36.
+          # Contract/Verification: CI-only SDK install; signing tools and runtime targets stay unchanged.
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "platforms;android-37.1" "build-tools;36.0.0" "cmake;3.22.1" "ndk;27.0.12077973"
+
+      - name: Shared Rust UI policies
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal --target aarch64-linux-android
+          echo "RUSTUP_TOOLCHAIN=1.95.0" >> "$GITHUB_ENV"
+
+      - name: Restore signing identity
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_BASE64" || { echo 'Missing ANDROID_DEBUG_KEYSTORE_BASE64 repository secret'; exit 1; }
+          mkdir -p "$RUNNER_TEMP/android"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/android/debug.keystore"
+          chmod 600 "$RUNNER_TEMP/android/debug.keystore"
+          echo "ANDROID_USER_HOME=$RUNNER_TEMP/android" >> "$GITHUB_ENV"
+          keytool -exportcert -alias androiddebugkey -keystore "$RUNNER_TEMP/android/debug.keystore" \
+            -storepass android > "$RUNNER_TEMP/signing-cert.der"
+          echo "1ab8313571dcec02872b430a93057d6bdbe8afdf48dffdb1de216174c374fd6d  $RUNNER_TEMP/signing-cert.der" | sha256sum --check -
+
+      - name: Fetch and verify Vela runtimes and assets
+        run: |
+          set -euo pipefail
+          mkdir -p vendor/Vela/core/libs vela-core/libs vela-app-runtime/libs
+          for file in osmand-java.jar osmand-shared-jvm.jar gnu-trove-osmand.jar kxml2-vela.jar; do
+            curl --fail --location --retry 3 --output "vendor/Vela/core/libs/$file" \
+              "https://github.com/PimpinPumpkin/Vela/releases/download/obf-runtime/$file"
+          done
+          (cd vendor/Vela && grep '  core/libs/.*\.jar$' ../../vela-upstream.sha256 | sha256sum --check -)
+          cp vendor/Vela/core/libs/*.jar vela-core/libs/
+          curl --fail --location --retry 3 --output vela-app-runtime/libs/sherpa-onnx-1.13.3.aar \
+            https://github.com/PimpinPumpkin/Vela/releases/download/tts-runtime/sherpa-onnx-1.13.3.aar
+          echo '243ad797a3b6e75ebbeaf7a2ab4aec0777e7d71b730685abb762a120940b07b6  vela-app-runtime/libs/sherpa-onnx-1.13.3.aar' | sha256sum --check -
+          for file in app/src/main/assets/flock_cameras.bin docs/screenshots/01-map.png docs/screenshots/08-map-light.png; do
+            mkdir -p "vendor/Vela/$(dirname "$file")"
+            curl --fail --location --retry 3 --output "vendor/Vela/$file" \
+              "https://raw.githubusercontent.com/IvanChanPing/applemaps-consumer-nav/b35d178bec4c28c53a7b5701425a16d51381242d/vendor/Vela/$file"
+          done
+          (cd vendor/Vela && grep -E '  (app/src/main/assets/flock_cameras.bin|docs/screenshots/(01-map|08-map-light).png)$' ../../vela-upstream.sha256 | sha256sum --check -)
+
+      - name: Compile APK
+        env:
+          # The app compares this with the newest release (Updater.kt); 0 = unpublished build, never checks.
+          RELEASE_BUILD_NUMBER: '0'
+        run: ./gradlew --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process :app:assembleRelease
+
+      - name: Verify and stage APK
+        run: |
+          set -euo pipefail
+          cp app/build/outputs/apk/release/app-release.apk iosmaps-apple-web-release.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs iosmaps-apple-web-release.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging iosmaps-apple-web-release.apk > "$RUNNER_TEMP/apk-badging.txt"
+          grep "package: name='com.iosmaps.appleweb'" "$RUNNER_TEMP/apk-badging.txt"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/apk-badging.txt"; then
+            echo 'Release APK is debuggable'; exit 1
+          fi
+          # ProfileInstaller needs this compiled asset; a dependency alone is insufficient.
+          unzip -p iosmaps-apple-web-release.apk assets/dexopt/baseline.prof > "$RUNNER_TEMP/baseline.prof"
+          test -s "$RUNNER_TEMP/baseline.prof"
+          sha256sum iosmaps-apple-web-release.apk > iosmaps-apple-web-release.apk.sha256
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: maps-web-${{ github.run_number }}
+          path: |
+            iosmaps-apple-web-release.apk
+            iosmaps-apple-web-release.apk.sha256
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Publish release
+        if: false
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Release notes = every CHANGELOG.md line added since the previous release, without its date. The app's update
+          # pop-up (Updater.kt) shows these lines.
+          previous=$(gh release view --json tagName --jq .tagName)
+          gh api -H 'Accept: application/vnd.github.raw' "repos/$GITHUB_REPOSITORY/contents/CHANGELOG.md?ref=$previous" > "$RUNNER_TEMP/old-changelog.md"
+          test -s "$RUNNER_TEMP/old-changelog.md"
+          grep '^- ' CHANGELOG.md | { grep -vxFf "$RUNNER_TEMP/old-changelog.md" || true; } \
+            | sed -E 's/^- [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} /- /' > "$RUNNER_TEMP/new-lines.md"
+          test -s "$RUNNER_TEMP/new-lines.md" || echo '- Updated build.' > "$RUNNER_TEMP/new-lines.md"
+          { echo "## What's new"; echo; cat "$RUNNER_TEMP/new-lines.md"; } > "$RUNNER_TEMP/release-notes.md"
+          gh release create "ci-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}" \
+            iosmaps-apple-web-release.apk iosmaps-apple-web-release.apk.sha256 \
+            --target "$GITHUB_SHA" \
+            --title "Maps Web CI ${GITHUB_RUN_NUMBER} — $(date -u '+%Y-%m-%d %H:%M UTC')" \
+            --notes-file "$RUNNER_TEMP/release-notes.md"
+
+  live:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: maps-web-${{ github.run_number }}
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          LIVE_BOX: ${{ secrets.LIVE_BOX }}
+          EMU_CHANNEL: "-airport"
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: python3 tools/live_session.py iosmaps-apple-web-release.apk
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: live
+          path: |
+            live-out
+            logcat.txt
